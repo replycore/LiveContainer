@@ -528,15 +528,8 @@ class AppInfoProvider {
     /// (A card-grid switcher shared this section until
     /// she removed it the same day: one form is
     /// enough.)
-    /// The pull's backdrop and the animator holding
-    /// its blur strength (see makePullBackdrop).
+    /// The pull's backdrop (see makePullBackdrop).
     private var pullBackdrop: UIView?
-    private var pullBackdropAnimator: UIViewPropertyAnimator?
-    /// How far toward full blur the backdrop may go:
-    /// fixed at her word (Ann 2026-11-30) — the blur
-    /// sits at 60% transparency, so its fraction
-    /// caps at 0.4.
-    private let pullBackdropStrength: CGFloat = 0.4
     /// True between a pull's first lean and its commit
     /// or retract: the backdrop is on stage following
     /// the finger, not yet open.
@@ -783,62 +776,49 @@ class AppInfoProvider {
 
     // MARK: - Pull backdrop
 
-    /// The pull's one backdrop: frosted glass (Ann
-    /// 2026-11-30: the plain black dim is gone, and
-    /// the blur's switch and slider with it — the
-    /// blur is simply what the backdrop is, at the
-    /// fixed strength above). A dark material blur
-    /// whose strength lives in an animator's
-    /// fraction — the stage keeps its colours but
-    /// loses every detail, the way iOS blurs the
-    /// stage behind its own switcher. The backdrop
+    /// The pull's one backdrop: the same 0.20 black
+    /// dim the open dock's scrim uses (Ann 2026-12-01:
+    /// the frosted glass of 2026-11-30 is gone again —
+    /// one dim everywhere, so a committed pull hands
+    /// over to the scrim without the background
+    /// changing character mid-gesture). Its alpha
+    /// follows the finger, so a full pull lands
+    /// exactly on the scrim's strength. The backdrop
     /// takes no touches.
-    private func makePullBackdrop(in parent: UIView)
-        -> (view: UIView, animator: UIViewPropertyAnimator?) {
-        let veil = UIVisualEffectView(effect: nil)
-        veil.frame = parent.bounds
+    private func makePullBackdrop(in parent: UIView) -> UIView {
+        let veil = UIView(frame: parent.bounds)
         veil.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        veil.backgroundColor = UIColor(white: 0, alpha: 0.20)
+        veil.alpha = 0
         veil.isUserInteractionEnabled = false
         parent.addSubview(veil)
-        let animator = UIViewPropertyAnimator(duration: 1, curve: .linear) {
-            veil.effect = UIBlurEffect(style: .systemThinMaterialDark)
-        }
-        animator.pausesOnCompletion = true
-        animator.fractionComplete = 0
-        return (veil, animator)
+        return veil
     }
 
     private func buildPullBackdropIfNeeded(in parent: UIView) {
         guard pullBackdrop == nil else { return }
-        let made = makePullBackdrop(in: parent)
-        pullBackdrop = made.view
-        pullBackdropAnimator = made.animator
+        pullBackdrop = makePullBackdrop(in: parent)
         if let handle = hiddenHandle {
             parent.bringSubviewToFront(handle)
         }
     }
 
-    /// Drive the backdrop to a pull progress: the
-    /// blur scrubs its strength and fades in with it.
+    /// Drive the backdrop to a pull progress: the dim
+    /// fades in with the finger.
     private func scrubPullBackdrop(progress: CGFloat) {
-        pullBackdropAnimator?.fractionComplete = progress * pullBackdropStrength
         pullBackdrop?.alpha = progress
     }
 
     private func removePullBackdrop(animated: Bool) {
         guard let backdrop = pullBackdrop else { return }
         pullBackdrop = nil
-        let animator = pullBackdropAnimator
-        pullBackdropAnimator = nil
         if animated {
             UIView.animate(withDuration: 0.18, animations: {
                 backdrop.alpha = 0
             }, completion: { _ in
-                animator?.stopAnimation(true)
                 backdrop.removeFromSuperview()
             })
         } else {
-            animator?.stopAnimation(true)
             backdrop.removeFromSuperview()
         }
     }
