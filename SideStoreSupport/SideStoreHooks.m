@@ -275,6 +275,14 @@ void installSideStoreHooks(void) {
         // name both builds in the settings page's own
         // version label, at the bottom of that page —
         // no floating version window (Ann 2026-11-30).
+        // The SwiftUI settings page builds its own footer
+        // and cannot be reached by the label hooks below,
+        // so the same combined string is also seeded into
+        // the guest's defaults for it to show verbatim
+        // (Ann 2026-12-01: the new page's footer showed
+        // only the SideStore and iOS lines).
+        [NSUserDefaults.standardUserDefaults setObject:SSCombinedVersionPlainString()
+                                                forKey:@"vaeann.combinedVersionString"];
         Class settingsClass = objc_lookUpClass("SideStore.SettingsViewController");
         if (!settingsClass) {
             settingsClass = objc_lookUpClass("SettingsViewController");
