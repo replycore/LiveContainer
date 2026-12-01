@@ -171,12 +171,44 @@ static UILabel* SSSettingsVersionLabel(id settingsController)
     return [settingsController valueForKey:@"versionLabel"];
 }
 
+/// The settings storyboard sizes the table footer for a
+/// one-line version label, so the third line of the combined
+/// string is clipped (the text copies fine, it just isn't
+/// visible). Grow the footer to the height its content asks
+/// for, mirroring the same fix inside SideStore for its own
+/// two-line string; this runs after it and grows it once more.
+static void SSGrowSettingsFooterToFitVersionLabel(id settingsController)
+{
+    if (![settingsController isKindOfClass:UITableViewController.class]) {
+        return;
+    }
+    UITableView* tableView = ((UITableViewController*)settingsController).tableView;
+    UIView* footerView = tableView.tableFooterView;
+    if (!footerView) {
+        return;
+    }
+    // Lay out once at the current width so the multi-line label
+    // settles on the width it will actually get.
+    [footerView layoutIfNeeded];
+    CGSize fittingSize = [footerView systemLayoutSizeFittingSize:CGSizeMake(CGRectGetWidth(footerView.bounds), 0)
+        withHorizontalFittingPriority:UILayoutPriorityRequired
+        verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    if (fittingSize.height > CGRectGetHeight(footerView.frame) + 0.5) {
+        CGRect frame = footerView.frame;
+        frame.size.height = fittingSize.height;
+        footerView.frame = frame;
+        // Reassigning the footer makes the table pick up the new height.
+        tableView.tableFooterView = footerView;
+    }
+}
+
 void (*SideStoreSettingsViewController_orig_viewDidload)(id self, SEL cmd) = nil;
 void SideStoreSettingsViewController_hook_viewDidload(id self, SEL cmd) {
     if (SideStoreSettingsViewController_orig_viewDidload) {
         SideStoreSettingsViewController_orig_viewDidload(self, cmd);
     }
     SSSettingsVersionLabel(self).attributedText = SSCombinedVersionString();
+    SSGrowSettingsFooterToFitVersionLabel(self);
 }
 
 /// The label's tap-to-copy, re-pointed at the
