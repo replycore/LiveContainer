@@ -21,6 +21,9 @@
       "localizedDescription": "无需真正安装，就能在 LiveContainer 里运行 iOS 应用！",
       "iconURL": "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/AppIcon1024.png",
       "tintColor": "#0784FC",
+      "screenshotURLs": [
+        "https://raw.githubusercontent.com/LiveContainer/LiveContainer/main/screenshots/1.png"
+      ],
       "category": "utilities",
       "size": 0,
       "appPermissions": {
