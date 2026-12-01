@@ -529,11 +529,15 @@ class AppInfoProvider {
 
     /// The handle's pieces (Ann 2026-11-30): the
     /// handle opens the floating dock — by tap, or by
-    /// an inward pull whose expansion rides the finger
-    /// and whose remainder scrubs the dock's icons.
+    /// an inward pull whose expansion rides the finger.
     /// (A card-grid switcher shared this section until
     /// she removed it the same day: one form is
-    /// enough.)
+    /// enough. A slide-to-select scrub after the pull
+    /// shared it too, until she removed that on
+    /// 2026-12-01: it never worked on device — the
+    /// commit's frame pass takes the handle off the
+    /// window mid-touch, so the drag's remainder had
+    /// nothing left to land on.)
     /// The pull's backdrop (see makePullBackdrop).
     private var pullBackdrop: UIView?
     /// True between a pull's first lean and its commit
@@ -561,20 +565,6 @@ class AppInfoProvider {
     /// travelling: a second collapse call landing in
     /// that window is a no-op.
     private var slideOutInFlight = false
-    /// A committed dock pull still has its finger
-    /// down: the drag's remainder is a scrub along the
-    /// dock's icons (Ann 2026-11-30), and the release
-    /// selects whatever it stops on.
-    private var dockScrubActive = false
-    private let dockScrubGenerator = UISelectionFeedbackGenerator()
-    /// The scrub's finger height, in the dock view's
-    /// own coordinates; the dock view turns it into a
-    /// candidate slot (see setDockScrubCandidate).
-    @Published var dockScrubFingerY: CGFloat?
-    /// The scrub's candidate slot (apps.count is the
-    /// Home tile): the dock view draws its glass block
-    /// on it, and the scrub's release selects it.
-    @Published var dockScrubCandidate: Int?
     /// How far in (pt) a pull on the handle must reach
     /// to open the dock: the pull's whole travel — the
     /// reveal progress is measured over it, and
@@ -681,7 +671,7 @@ class AppInfoProvider {
         isDockHidden = false
         isCollapsed = false
         updateDockFrame()
-        beginDockScrub()
+        dockPullPeeking = false
     }
 
     private func retractPull() {
@@ -695,95 +685,6 @@ class AppInfoProvider {
             hideDockToSide()
         }
         removePullBackdrop(animated: true)
-    }
-
-    // MARK: The dock's pull scrub
-
-    /// A committed dock pull hands its drag's
-    /// remainder to the scrub: the finger is still
-    /// down, and sliding it along the edge walks a
-    /// glass block over the dock's icons.
-    private func beginDockScrub() {
-        dockPullPeeking = false
-        dockScrubActive = true
-        dockScrubCandidate = nil
-        dockScrubGenerator.prepare()
-    }
-
-    /// The handle forwards the scrub drag's beats
-    /// (its finger height in the handle's superview —
-    /// the stage both the handle and the dock live
-    /// on). Moved: publish the height in the dock
-    /// view's own coordinates; the view works out the
-    /// candidate slot. Ended: the release selects the
-    /// candidate, exactly as a tap on that icon would.
-    private func handleDockScrub(phase: LCHandleScrubPhase, fingerY: CGFloat) {
-        guard dockScrubActive else { return }
-        switch phase {
-        case .moved:
-            guard let hostingView = hostingController?.view,
-                  let parent = hiddenHandle?.superview else { return }
-            let local = hostingView.convert(CGPoint(x: 0, y: fingerY), from: parent)
-            dockScrubFingerY = local.y
-        case .ended:
-            endDockScrub()
-        }
-    }
-
-    /// The dock view reports the candidate its layout
-    /// makes of the finger height; a change to a real
-    /// slot ticks the crown (the selection haptic).
-    func setDockScrubCandidate(_ candidate: Int?) {
-        guard candidate != dockScrubCandidate else { return }
-        dockScrubCandidate = candidate
-        if candidate != nil {
-            dockScrubGenerator.selectionChanged()
-        }
-    }
-
-    private func endDockScrub() {
-        dockScrubActive = false
-        dockScrubFingerY = nil
-        let candidate = dockScrubCandidate
-        dockScrubCandidate = nil
-        guard let candidate else { return }
-        if candidate >= apps.count {
-            // The Home tile, with its tap's behaviour.
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            minimizeAllWindows()
-            if !isCollapsed {
-                toggleDockCollapse()
-            }
-            return
-        }
-        let app = apps[candidate]
-        // The front app's icon is a no-op tap, so a
-        // scrub released on it selects nothing and the
-        // dock simply stays open.
-        guard app.appUUID != frontAppUUID else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        let brought = bringMultitaskViewToFront(
-            uuid: app.appUUID, from: dockScrubIconRect(candidate: candidate))
-        if brought && !isCollapsed {
-            toggleDockCollapse()
-        }
-    }
-
-    /// The candidate icon's frame in window
-    /// coordinates, for the switch's grow-out
-    /// animation: the same slot math the dock view
-    /// lays its stack out with (slots centred on the
-    /// frame, a pitch of icon + spacing).
-    private func dockScrubIconRect(candidate: Int) -> CGRect? {
-        guard let hostingView = hostingController?.view else { return nil }
-        let size = adaptiveIconSize
-        let total = apps.count + 1
-        let slot = (Double(candidate) - Double(total - 1) / 2) * Double(size + 8)
-        let local = CGRect(
-            x: (hostingView.bounds.width - size) / 2,
-            y: hostingView.bounds.height / 2 + CGFloat(slot) - size / 2,
-            width: size, height: size)
-        return hostingView.convert(local, to: nil)
     }
 
     // MARK: - Pull backdrop
@@ -871,9 +772,6 @@ class AppInfoProvider {
         handle.onExpand = { [weak self] in self?.handleHandleTap() }
         handle.onPullOpen = { [weak self] phase, inward in
             self?.handlePullOpen(phase: phase, inward: inward)
-        }
-        handle.onPullScrub = { [weak self] phase, fingerY in
-            self?.handleDockScrub(phase: phase, fingerY: fingerY)
         }
         handle.onMoveEnd = { [weak self] centerY, isOnRightSide in self?.moveHiddenDock(centerY: centerY, isOnRightSide: isOnRightSide) }
         hiddenHandle = handle
@@ -1768,32 +1666,6 @@ public struct MultitaskDockSwiftView: View {
         }
     }
 
-    /// The pull scrub's candidate slot for a finger
-    /// height in the dock's own coordinates: the
-    /// nearest slot, or none when the finger has slid
-    /// past either end of the stack by more than half
-    /// a pitch (a release there selects nothing).
-    private func scrubCandidate(forY y: CGFloat?, in size: CGSize) -> Int? {
-        guard let y else { return nil }
-        let total = dockManager.apps.count + 1
-        let pitch = Double(dockManager.adaptiveIconSize + 8)
-        let center = Double(total - 1) / 2
-        let slot = Double(y - size.height / 2) / pitch + center
-        guard slot >= -0.5, slot <= Double(total - 1) + 0.5 else { return nil }
-        return max(0, min(total - 1, Int(slot.rounded())))
-    }
-
-    /// The scrub lens's offset for a candidate slot:
-    /// the slots centre on the stack, a pitch apart.
-    /// (A helper, like the height below: spelled
-    /// inline in the body, these sums outran the
-    /// type checker.)
-    private func scrubLensOffset(for candidate: Int) -> CGFloat {
-        let center = Double(dockManager.apps.count) / 2
-        let pitch = Double(dockManager.adaptiveIconSize + 8)
-        return CGFloat((Double(candidate) - center) * pitch)
-    }
-
     /// The stack's layout height fully expanded: one
     /// icon per app plus the Home tile, a gap between
     /// each pair.
@@ -1812,8 +1684,8 @@ public struct MultitaskDockSwiftView: View {
     }
 
     
-    /// The dock's stack — the icons, the Home tile
-    /// and the scrub's glass block. Its own function:
+    /// The dock's stack — the icons and the Home
+    /// tile. Its own function:
     /// written inline in the body, the whole
     /// expression outran the type checker (its error
     /// named the stack's .frame line; its advice was
@@ -1873,18 +1745,6 @@ public struct MultitaskDockSwiftView: View {
             // seen.
             .frame(height: stackFullHeight)
             .allowsHitTesting(!dockManager.isCollapsed)
-
-            // The pull scrub's glass block (Ann
-            // 2026-11-30): while a committed pull's
-            // finger is still down and sliding, the
-            // block rides the candidate slot; the
-            // release is what selects it.
-            if let candidate = dockManager.dockScrubCandidate {
-                DockScrubLensView(size: dockManager.adaptiveIconSize + 12)
-                    .offset(y: scrubLensOffset(for: candidate))
-                    .allowsHitTesting(false)
-                    .animation(.spring(response: 0.25, dampingFraction: 0.82), value: dockManager.dockScrubCandidate)
-            }
         }
     }
 
@@ -1897,9 +1757,6 @@ public struct MultitaskDockSwiftView: View {
             dockStack()
             .onChange(of: dockManager.dockPopGeneration) { _ in
                 runIconPop()
-            }
-            .onChange(of: dockManager.dockScrubFingerY) { y in
-                dockManager.setDockScrubCandidate(scrubCandidate(forY: y, in: g.size))
             }
             .padding(.horizontal, dynamicPadding)
             // The pill's curved ends need extra room at
@@ -2136,37 +1993,6 @@ private struct FrontAppMarkerView: View {
         }
         .animation(.easeInOut(duration: 1.85).repeatForever(autoreverses: true), value: breathing)
         .onAppear { breathing = true }
-    }
-}
-
-/// The pull scrub's glass block: a rounded tile of
-/// glass that rides the candidate slot while a
-/// committed pull's finger slides along the dock
-/// (Ann 2026-11-30). Purely a marker — it takes no
-/// touches, and the release is what selects.
-@available(iOS 16.0, *)
-private struct DockScrubLensView: View {
-    let size: CGFloat
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: size * 0.2667, style: .continuous)
-    }
-
-    var body: some View {
-        Color.clear
-            .frame(width: size, height: size)
-            .modifier { content in
-                if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
-                    content.glassEffect(.regular, in: shape)
-                } else {
-                    content.background(
-                        shape
-                            .fill(Color.white.opacity(0.22))
-                            .overlay(shape.stroke(Color.white.opacity(0.35), lineWidth: 1))
-                    )
-                }
-            }
-            .shadow(color: .black.opacity(0.25), radius: 8, x: 0, y: 3)
     }
 }
 
@@ -2526,21 +2352,6 @@ enum LCHandlePullPhase {
     case cancelled
 }
 
-/// The beats of a scrub along the just-opened form,
-/// fed from the same pan once a pull has committed
-/// (Ann 2026-11-30, the dock form): the finger is
-/// still down and sliding, and the drag's remainder
-/// belongs to the form it opened. The beats carry
-/// the finger's height in the handle's superview.
-enum LCHandleScrubPhase {
-    /// The finger moved: a new height to make a
-    /// candidate of.
-    case moved
-    /// The finger lifted: select the candidate it
-    /// stopped on.
-    case ended
-}
-
 private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate {
     /// The handle's width is a fixed share of the dock's width
     /// (Ann 2026-11-25): resize the dock and the handle follows
@@ -2562,12 +2373,6 @@ private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate 
     /// the drag's inward travel in points, for the
     /// manager to measure progress with.
     var onPullOpen: ((LCHandlePullPhase, CGFloat) -> Void)?
-    /// The scrub session after a committed pull: the
-    /// pan's remainder, carrying the finger's height
-    /// in the handle's superview for the manager to
-    /// make candidates of. The form that opened
-    /// decides whether it wants them.
-    var onPullScrub: ((LCHandleScrubPhase, CGFloat) -> Void)?
     /// The handle was dropped and snapped: it rests at this
     /// center Y, on this side of the screen.
     var onMoveEnd: ((CGFloat, Bool) -> Void)?
@@ -3074,17 +2879,13 @@ private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate 
                 } else {
                     onPullOpen?(.changed, inward)
                     if inward >= pullOpenTravel {
-                        // Opened: the rest of this drag
-                        // belongs to whatever just opened.
+                        // Opened: the rest of this drag is
+                        // spent (mode 4) — it neither moves
+                        // the handle nor selects anything.
                         dragMode = 4
                         onPullOpen?(.ended, inward)
                     }
                 }
-            }
-            if dragMode == 4 {
-                // The pull already opened its form; the
-                // rest of this drag is a scrub along it.
-                onPullScrub?(.moved, gesture.location(in: superview).y)
             }
             if dragMode == 2, let superview {
                 let move = CGPoint(x: translation.x - dragBase.x, y: translation.y - dragBase.y)
@@ -3106,10 +2907,6 @@ private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate 
                 // Released short of the full travel: the
                 // peek retracts, nothing opens.
                 onPullOpen?(.cancelled, inward)
-            } else if dragMode == 4 {
-                // The scrub's release: select whatever
-                // the finger stopped on.
-                onPullScrub?(.ended, gesture.location(in: superview).y)
             } else if dragMode == 2 {
                 snapToNearestEdge(gesture)
             } else if pullPeekSent {
