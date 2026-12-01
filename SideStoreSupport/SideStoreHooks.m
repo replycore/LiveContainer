@@ -123,6 +123,14 @@ static NSString* SSCombinedVersionPlainString(void)
                          NSUserDefaults.lcMainBundle.infoDictionary[@"CFBundleShortVersionString"],
                          NSUserDefaults.lcMainBundle.infoDictionary[@"LCVersionInfo"]];
     NSString* SSVersion = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    // SideStore stamps its own LCVersionInfo-style provenance
+    // (SSVersionInfo, e.g. "Release (LiveContainerSupport/xxxxxxx)")
+    // into its Info.plist at build time; mirror the LC line's
+    // format when it is there.
+    NSString* SSVersionInfo = [NSBundle.mainBundle objectForInfoDictionaryKey:@"SSVersionInfo"];
+    if (SSVersionInfo.length) {
+        SSVersion = [NSString stringWithFormat:@"%@-%@", SSVersion, SSVersionInfo];
+    }
     NSString* osVersion = UIDevice.currentDevice.systemVersion;
     size_t size = 32;
     char iosBuild[32];
