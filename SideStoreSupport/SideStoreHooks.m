@@ -84,7 +84,10 @@ NSURL* SideStoreSource_hook_altStoreSourceURL(id self, SEL cmd) {
     static NSURL* sourceURL = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        sourceURL = [NSURL URLWithString:@"https://github.com/LiveContainer/LiveContainer/releases/download/1.0/apps_ss_lc.json"];
+        // Ann's fork: the bundled SideStore's built-in source is her
+        // own combined-build feed (vaeann/LiveContainer, release 1.0),
+        // so its update button installs her builds, not upstream's.
+        sourceURL = [NSURL URLWithString:@"https://github.com/vaeann/LiveContainer/releases/download/1.0/apps_ss_lc.json"];
     });
     return sourceURL;
 }

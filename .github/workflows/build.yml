@@ -149,6 +149,14 @@ jobs:
             ${{ needs.build.outputs.artifact }}
             ${{ needs.build.outputs.artifact2 }}
             .github/apps_nightly.json
+      - name: Refresh SideStore feed from this release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SS_LC_ONLY: "1"
+          commit_sha: ${{ env.COMMIT_SHA }}
+          commit_msg: ${{ env.COMMIT_MSG }}
+        run: |
+          python .github/update_json.py
       - name: Update apps.json in Release 1.0
         uses: softprops/action-gh-release@v3
         with:

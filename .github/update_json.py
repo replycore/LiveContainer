@@ -338,16 +338,101 @@ Nightly build from [{commit_sha}](https://github.com/LiveContainer/LiveContainer
         raise
 
 
+def regenerate_ss_lc_feed(repo_url, nightly_release):
+    # Ann's fork: the apps_ss_lc feed is the bundled SideStore's
+    # built-in source, and it must describe HER latest combined
+    # build. Rebuild it from the committed template
+    # (.github/apps_ss_lc.json) plus the just-published nightly
+    # release's LiveContainer+SideStore.ipa asset. Runs after the
+    # nightly release step (SS_LC_ONLY=1), so the release it reads
+    # is the current build, not the previous one. The version is
+    # the full four-part build version, matching what
+    # build_github.sh stamps into the IPA
+    # (CFBundleShortVersionString + "." + GITHUB_RUN_NUMBER).
+    if isinstance(nightly_release, list) and nightly_release:
+        nightly_release = nightly_release[0]
+    else:
+        print("Error getting nightly release")
+        return
+
+    json_file = "./.github/apps_ss_lc.json"
+    with open(json_file, "r") as file:
+        data = json.load(file)
+
+    app = data["apps"][0]
+
+    with open("LiveContainer/Info.plist", 'rb') as infile:
+        info_plist = plistlib.load(infile)
+    base_version = info_plist["CFBundleShortVersionString"]
+    run_number = os.environ.get("GITHUB_RUN_NUMBER")
+    version = f"{base_version}.{run_number}" if run_number else base_version
+
+    assets = nightly_release.get("assets", [])
+    download_url = None
+    size = None
+    for asset in assets:
+        if asset["name"] == "LiveContainer+SideStore.ipa":
+            download_url = asset["browser_download_url"]
+            size = asset["size"]
+            break
+
+    if download_url is None or size is None:
+        print("Error: LiveContainer+SideStore.ipa not found in release assets.")
+        return
+
+    commit_sha = os.environ.get("commit_sha", "")[:7]
+    commit_msg = os.environ.get("commit_msg", "").strip()
+    if commit_sha:
+        description = f"构建自提交 [{commit_sha}](https://github.com/{repo_url}/commit/{commit_sha})：{commit_msg}"
+    else:
+        description = "Nightly 构建。"
+
+    version_entry = {
+        "version": version,
+        "date": nightly_release["published_at"],
+        "localizedDescription": description,
+        "downloadURL": download_url,
+        "size": size
+    }
+
+    app["versions"] = [version_entry]
+    app.update({
+        "version": version,
+        "versionDate": nightly_release["published_at"],
+        "versionDescription": description,
+        "downloadURL": download_url,
+        "size": size
+    })
+    for channel in app.get("releaseChannels", []):
+        channel["releases"] = [version_entry]
+
+    data["news"] = []
+
+    with open(json_file, "w") as file:
+        json.dump(data, file, indent=2, ensure_ascii=False)
+    print("apps_ss_lc.json regenerated for", version)
+
+
 def main():
-    repo_url = "LiveContainer/LiveContainer"
+    # The repo this workflow runs in (Ann's fork), not upstream's:
+    # the old hardcoded value made her builds mirror upstream's
+    # releases and feed instead of her own.
+    repo_url = os.environ.get("GITHUB_REPOSITORY", "LiveContainer/LiveContainer")
     is_nightly = "NIGHTLY_LINK" in os.environ
 
     try:
+        if os.environ.get("SS_LC_ONLY"):
+            fetched_data_latest = fetch_latest_release(repo_url, True)
+            regenerate_ss_lc_feed(repo_url, fetched_data_latest)
+            return
+
         fetched_data_latest = fetch_latest_release(repo_url, is_nightly)
         if is_nightly:
             json_file = "./.github/apps_nightly.json"
             update_json_file_nightly(json_file, fetched_data_latest)
-            update_json_file_release_ss_lc(repo_url, "./.github/apps_ss_lc.json", fetched_data_latest, True)
+            # apps_ss_lc.json is intentionally NOT touched here:
+            # it is regenerated after the nightly release step
+            # (SS_LC_ONLY=1) so it describes the current build.
         else:
             json_file = "./.github/apps.json"
             update_json_file_release(repo_url, json_file, fetched_data_latest)
