@@ -92,9 +92,9 @@
           "track": "nightly",
           "releases": [
             {
-              "version": "3.8.14.312",
-              "date": "2026-12-01T00:00:00Z",
-              "localizedDescription": "构建自提交 9efe863：当前已发布的二合一版本。",
+              "version": "0.0.0",
+              "date": "2026-01-01T00:00:00Z",
+              "localizedDescription": "占位：nightly 频道由构建流程按当次构建填写。",
               "downloadURL": "https://github.com/vaeann/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa",
               "size": 0
             }
@@ -104,11 +104,11 @@
           "track": "stable",
           "releases": [
             {
-              "version": "3.8.14.312",
-              "date": "2026-12-01T00:00:00Z",
-              "localizedDescription": "构建自提交 9efe863：当前已发布的二合一版本。",
-              "downloadURL": "https://github.com/vaeann/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa",
-              "size": 0
+              "version": "3.8.14.319",
+              "date": "2026-12-01T15:03:26Z",
+              "localizedDescription": "构建自提交 [9672140](https://github.com/vaeann/LiveContainer/commit/9672140)：Trigger rebuild: embed the new SideStore build (aa1ef68a) in the combo",
+              "downloadURL": "https://github.com/vaeann/LiveContainer/releases/download/v3.8.14.319/LiveContainer+SideStore.ipa",
+              "size": 24608169
             }
           ]
         }

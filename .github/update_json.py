@@ -338,6 +338,45 @@ Nightly build from [{commit_sha}](https://github.com/LiveContainer/LiveContainer
         raise
 
 
+def preserved_channels(previous_app, template_app):
+    """Pick the non-nightly channels that survive a regeneration.
+
+    The previously published feed is the live truth and wins; the
+    committed template is the fallback (first channeled build, or
+    the previous feed could not be read). A stable entry whose
+    downloadURL still points into the rolling nightly release is
+    a leftover mirror from before the channels were separated,
+    not a promotion, and is ignored: a real promotion always
+    points at a permanent per-version release, because the
+    nightly asset is overwritten by the next build.
+    """
+    picked = {}
+    for source in (previous_app, template_app):
+        if not source:
+            continue
+        for channel in source.get("releaseChannels", []):
+            track = channel.get("track")
+            if not track or track == "nightly" or track in picked:
+                continue
+            releases = channel.get("releases") or []
+            if not releases:
+                continue
+            first = releases[0]
+            if track == "stable" and (
+                first.get("version") == "0.0.0"
+                or "/releases/download/nightly/" in first.get("downloadURL", "")
+            ):
+                continue
+            picked[track] = channel
+    ordered = [picked[t] for t in ("stable", "alpha") if t in picked]
+    ordered.extend(
+        channel
+        for track, channel in picked.items()
+        if track not in ("stable", "alpha")
+    )
+    return ordered
+
+
 def regenerate_ss_lc_feed(repo_url, nightly_release):
     # Ann's fork: the apps_ss_lc feed is the bundled SideStore's
     # built-in source, and it must describe HER latest combined
@@ -403,8 +442,30 @@ def regenerate_ss_lc_feed(repo_url, nightly_release):
         "downloadURL": download_url,
         "size": size
     })
-    for channel in app.get("releaseChannels", []):
-        channel["releases"] = [version_entry]
+    # Only the nightly channel describes this build. The stable /
+    # alpha channels change solely on an explicit promotion, so
+    # carry them over from the currently published feed (fetched
+    # from Release 1.0, where the feed lives); the committed
+    # template is the fallback if that fetch fails.
+    previous_app = None
+    try:
+        headers = {"Accept": "application/vnd.github+json"}
+        token = os.environ.get("GITHUB_TOKEN")
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        response = requests.get(
+            f"https://github.com/{repo_url}/releases/download/1.0/apps_ss_lc.json",
+            headers=headers,
+            timeout=30,
+        )
+        response.raise_for_status()
+        previous_app = response.json()["apps"][0]
+    except Exception as e:
+        print(f"Previous combo feed unavailable ({e}); using template channels.")
+    nightly_channel = {"track": "nightly", "releases": [dict(version_entry)]}
+    app["releaseChannels"] = [nightly_channel] + preserved_channels(
+        previous_app, app
+    )
 
     data["news"] = []
 
