@@ -511,11 +511,33 @@ class AppInfoProvider {
         }
         if let handle = hiddenHandle {
             hiddenHandle = nil
-            UIView.animate(withDuration: 0.18, animations: {
-                handle.alpha = 0
-            }, completion: { _ in
+            if handle.alpha == 0 {
+                // Already faded out by the slide that
+                // triggered this removal — just take it off.
                 handle.removeFromSuperview()
-            })
+            } else {
+                UIView.animate(withDuration: 0.18, animations: {
+                    handle.alpha = 0
+                }, completion: { _ in
+                    handle.removeFromSuperview()
+                })
+            }
+        }
+    }
+
+    /// The moment a slide is triggered the handle gets
+    /// out of the way (Ann 2026-12-01): it used to ride
+    /// the slide out — fading slowly with the recall, or
+    /// sitting at full strength through a whole pull —
+    /// and read as a smudge on the half-travelled dock.
+    /// Fade it fast, in place: the pull's gesture lives
+    /// on the handle, so it stays in the hierarchy until
+    /// the frame pass formally removes it (commit) or
+    /// the handle sync restores it (retract).
+    private func fadeHandleOutForSlide() {
+        guard let handle = hiddenHandle, handle.alpha > 0 else { return }
+        UIView.animate(withDuration: 0.12) {
+            handle.alpha = 0
         }
     }
 
@@ -615,6 +637,7 @@ class AppInfoProvider {
             // scrim, as before.
             guard let handle = hiddenHandle, let parent = handle.superview else { return }
             buildPullBackdropIfNeeded(in: parent)
+            fadeHandleOutForSlide()
             dockPullPeeking = true
             // The icons pop in as the dock starts to
             // travel, on the same beat as a tap's slide
@@ -853,6 +876,13 @@ class AppInfoProvider {
         if handle.superview !== parent {
             parent.addSubview(handle)
             handle.fadeIn()
+        } else if handle.alpha < 0.85 {
+            // Still attached but faded out by an aborted
+            // slide (a retracted pull): bring it back to
+            // its resting strength.
+            UIView.animate(withDuration: 0.15) {
+                handle.alpha = 0.85
+            }
         }
         handle.isOnRightSide = isOnRightSide
         handle.dragVerticalMargin = Constants.dockVerticalMargin
@@ -1225,6 +1255,7 @@ class AppInfoProvider {
                   let view = self.hostingController?.view else { return }
             self.isDockHidden = false
             self.isCollapsed = false
+            self.fadeHandleOutForSlide()
             let target = self.targetDockFrame()
             view.frame = target.offsetBy(dx: self.slideOutwardOffset(for: target), dy: 0)
             self.slideSpringActive = true
