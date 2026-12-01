@@ -19,6 +19,7 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCMaxOneAppOnStage", store: LCUtils.appGroupUserDefault) var onlyOneAppOnStage = false
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
     @AppStorage("LCBreathingLightColor", store: LCUtils.appGroupUserDefault) var breathingLightColorRaw: String = LCBreathingLightColor.standard.rawValue
+    @AppStorage("LCDockIconPopMode", store: LCUtils.appGroupUserDefault) var iconPopMode = 0
     @State private var showBreathingColorPicker = false
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
     
@@ -119,6 +120,16 @@ struct LCMultitaskSettingView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                // The dock icons' pop-in when the dock
+                // opens (Ann 2026-12-01, Weizhu's setting):
+                // one after another, all together, or off.
+                Picker(selection: $iconPopMode) {
+                    Text("lc.settings.dockIconPop.stagger".loc).tag(0)
+                    Text("lc.settings.dockIconPop.together".loc).tag(1)
+                    Text("lc.settings.dockIconPop.off".loc).tag(2)
+                } label: {
+                    Text("lc.settings.dockIconPop".loc)
+                }
             }
 
             // The tutorial entries (Ann 2026-11-27): the

@@ -240,6 +240,12 @@ class AppInfoProvider {
         // tuned.
         static let morphSpringResponse: Double = 0.35
         static let morphSpringDamping: Double = 1.0
+        // The expand/collapse slide (Ann 2026-12-01, Weizhu's
+        // drawer values): the formed dock travels in or out
+        // as one piece on this spring.
+        static let slideAnimationDuration: TimeInterval = 0.36
+        static let slideSpringDamping: CGFloat = 0.86
+        static let slideSpringVelocity: CGFloat = 0.3
     }
     
     // Original dock width from user settings (without auto-adjustment)
@@ -434,31 +440,48 @@ class AppInfoProvider {
         }
     }
 
+    /// The frame the dock belongs in for its current
+    /// flags — the frame pass's target, and the expand
+    /// slide's starting point (see expandDockFromHidden).
+    private func targetDockFrame() -> CGRect {
+        let screenBounds = keyWindow!.bounds
+        let currentDockWidth = self.dockWidth
+        let dockHeight = calculateTargetDockHeight(forWidth: currentDockWidth)
+        let currentFrame = hostingController?.view.frame ?? .zero
+        let isOnRightSide = (currentFrame.midX > screenBounds.width / 2) || (currentFrame.isEmpty)
+        let targetX = calculateTargetX(
+                                    isDockHidden: self.isDockHidden, isOnRightSide: isOnRightSide,
+                                    dockWidth: currentDockWidth,
+                                    screenWidth: screenBounds.width)
+        let targetY = calculateTargetY(for: currentFrame,
+                                    dockHeight: dockHeight,
+                                    screenHeight: screenBounds.height)
+        return CGRect(x: targetX, y: targetY, width: currentDockWidth, height: dockHeight)
+    }
+
     private func updateDockFrame(animated: Bool = true) {
         guard let hostingController = hostingController else { return }
 
-        let screenBounds = keyWindow!.bounds
-        let currentDockWidth = self.dockWidth
-        
-        let dockHeight = calculateTargetDockHeight(forWidth: currentDockWidth)
-
+        let newFrame = targetDockFrame()
         let currentFrame = hostingController.view.frame
+        let screenBounds = keyWindow!.bounds
         let isOnRightSide = (currentFrame.midX > screenBounds.width / 2) || (currentFrame.isEmpty)
-        let targetX = calculateTargetX( 
-                                    isDockHidden: self.isDockHidden, isOnRightSide: isOnRightSide, 
-                                    dockWidth: currentDockWidth, 
-                                    screenWidth: screenBounds.width)
-
-        let targetY = calculateTargetY(for: currentFrame, 
-                                    dockHeight: dockHeight, 
-                                    screenHeight: screenBounds.height)
-        
-        let newFrame = CGRect(x: targetX, y: targetY, width: currentDockWidth, height: dockHeight)
 
         applyNewFrame(newFrame, for: hostingController, animated: animated)
         updateStatusBarFix()
         syncTapOutsideScrim()
         syncHiddenHandle(dockFrame: newFrame, isOnRightSide: isOnRightSide)
+    }
+
+    /// The signed x distance the formed dock travels to
+    /// leave the screen past its own edge: its width plus
+    /// the same 2pt the hidden frame parks beyond the
+    /// edge (see calculateTargetX) — outward, so positive
+    /// on the right side, negative on the left.
+    private func slideOutwardOffset(for frame: CGRect) -> CGFloat {
+        let screenWidth = keyWindow?.bounds.width ?? frame.maxX * 2
+        let travel = frame.width + 2
+        return frame.midX > screenWidth / 2 ? travel : -travel
     }
 
     // MARK: - Hidden handle
@@ -484,7 +507,6 @@ class AppInfoProvider {
         if pullBackdrop != nil {
             pullPeeking = false
             dockPullPeeking = false
-            dockPullProgress = nil
             removePullBackdrop(animated: false)
         }
         if let handle = hiddenHandle {
@@ -520,19 +542,26 @@ class AppInfoProvider {
     /// the finger, not yet open.
     private var pullPeeking = false
     /// A dock-form pull is peeking: the dock's surface
-    /// rides the finger (see dockPullProgress), and a
-    /// retract must hide it again.
+    /// rides the finger (see applyDockPullProgress), and
+    /// a retract must hide it again.
     private var dockPullPeeking = false
-    /// A live dock pull's progress, published for the
-    /// dock view: while non-nil the pull owns the
-    /// dock's morph (the view rides this value exactly,
-    /// no spring); nil hands the morph back to the
-    /// isCollapsed spring. The manager's flags stay at
-    /// rest for the whole pull — the frame is driven
-    /// directly (see applyDockPullProgress) — so the
-    /// handle keeps its gesture, and the commit and
-    /// the retract land on the ordinary paths.
-    @Published var dockPullProgress: CGFloat?
+    /// Incremented whenever an opening starts (a handle
+    /// tap, or a pull's first lean): the dock view answers
+    /// by popping its icons in (see
+    /// MultitaskDockSwiftView.runIconPop). The manager's
+    /// flags stay at rest for the whole pull — the frame
+    /// is driven directly — so the handle keeps its
+    /// gesture, and the commit and the retract land on
+    /// the ordinary paths.
+    @Published var dockPopGeneration: Int = 0
+    /// True while an expand's frame pass should run on
+    /// the slide spring instead of the standard one (see
+    /// expandDockFromHidden / applyNewFrame).
+    private var slideSpringActive = false
+    /// True while a collapse's slide-out is still
+    /// travelling: a second collapse call landing in
+    /// that window is a no-op.
+    private var slideOutInFlight = false
     /// A committed dock pull still has its finger
     /// down: the drag's remainder is a scrub along the
     /// dock's icons (Ann 2026-11-30), and the release
@@ -553,7 +582,7 @@ class AppInfoProvider {
     /// reaching the end is what commits the open.
     private var handlePullTravel: CGFloat { 48 }
 
-    /// The handle's tap: the dock grows out of it.
+    /// The handle's tap: the dock slides in over it.
     private func handleHandleTap() {
         expandDockFromHidden()
     }
@@ -594,6 +623,10 @@ class AppInfoProvider {
             guard let handle = hiddenHandle, let parent = handle.superview else { return }
             buildPullBackdropIfNeeded(in: parent)
             dockPullPeeking = true
+            // The icons pop in as the dock starts to
+            // travel, on the same beat as a tap's slide
+            // (see dockPopGeneration).
+            dockPopGeneration += 1
         }
         scrubPullBackdrop(progress: progress)
         if dockPullPeeking {
@@ -602,27 +635,28 @@ class AppInfoProvider {
     }
 
     /// The dock surface's side of a live pull: the
-    /// frame between the parked collapsed frame and
-    /// the expanded frame at the pull's fraction,
-    /// centred on the dock's resting mid-height, set
-    /// directly — no spring, no frame pass (a frame
-    /// pass would sync the handle away mid-gesture).
-    /// The height endpoints are the same two the
-    /// frame pass picks between, so where the pull
-    /// lets go is exactly where its springs start.
+    /// formed dock slides in with the finger — full
+    /// height, icons seated the whole way — its x
+    /// travelling from just off its edge to its resting
+    /// spot as the pull's fraction goes 0 to 1, centred
+    /// on the dock's resting mid-height, set directly —
+    /// no spring, no frame pass (a frame pass would
+    /// sync the handle away mid-gesture). Where the
+    /// pull lets go is exactly where the commit and
+    /// the retract start.
     private func applyDockPullProgress(_ progress: CGFloat) {
         guard let hostingController, let keyWindow else { return }
         let screenBounds = keyWindow.bounds
         let width = dockWidth
-        let collapsedHeight = collapsedDockHeight(for: width)
-        let expandedHeight = expandedDockHeight(for: width, iconSize: calculateIconSize(for: width))
-        let height = collapsedHeight + (expandedHeight - collapsedHeight) * progress
+        let height = expandedDockHeight(for: width, iconSize: calculateIconSize(for: width))
         let currentFrame = hostingController.view.frame
         let isOnRightSide = (currentFrame.midX > screenBounds.width / 2) || currentFrame.isEmpty
-        let x = calculateTargetX(isDockHidden: false, isOnRightSide: isOnRightSide, dockWidth: width, screenWidth: screenBounds.width)
+        let restX = calculateTargetX(isDockHidden: false, isOnRightSide: isOnRightSide, dockWidth: width, screenWidth: screenBounds.width)
+        let travel = width + 2
+        let outX = isOnRightSide ? restX + travel : restX - travel
+        let x = outX + (restX - outX) * progress
         let y = calculateTargetY(for: currentFrame, dockHeight: height, screenHeight: screenBounds.height)
         hostingController.view.frame = CGRect(x: x, y: y, width: width, height: height)
-        dockPullProgress = progress
     }
 
     private func commitPull() {
@@ -636,16 +670,12 @@ class AppInfoProvider {
         pullPeeking = false
         removePullBackdrop(animated: true)
         // The pull rode the surface to fully open —
-        // progress 1 IS the expanded frame and the
-        // expanded morph — so settle the logical
-        // state in step and let the frame pass land
-        // on a dock already where it belongs; the
-        // morph's spring takes it from the ridden
-        // value.
+        // progress 1 IS the expanded frame — so settle
+        // the logical state in step and let the frame
+        // pass land on a dock already where it belongs.
         isDockHidden = false
         isCollapsed = false
         updateDockFrame()
-        dockPullProgress = nil
         beginDockScrub()
     }
 
@@ -654,12 +684,9 @@ class AppInfoProvider {
         pullPeeking = false
         if dockPullPeeking {
             // The dock peeked by riding the finger; a
-            // retract puts it away again — the morph
-            // springs home as the value is released,
-            // the frame on hideDockToSide's own spring,
-            // from the ridden frame.
+            // retract puts it away again — hideDockToSide
+            // slides it back out from the ridden frame.
             dockPullPeeking = false
-            dockPullProgress = nil
             hideDockToSide()
         }
         removePullBackdrop(animated: true)
@@ -1023,13 +1050,14 @@ class AppInfoProvider {
     private func applyNewFrame(_ newFrame: CGRect, for hostingController: UIHostingController<AnyView>, animated: Bool) {
         if animated {
             if hostingController.view.frame.size != newFrame.size {
-                // A size change is the collapse/expand morph (or
-                // an icon arriving/leaving): run the frame on
-                // the morph spring — UIKit's duration + damping
+                // A size change is an icon arriving/leaving
+                // (or a direct expand that did not come
+                // through the slide): run the frame on the
+                // morph spring — UIKit's duration + damping
                 // ratio is the same physical spring SwiftUI's
-                // response + dampingFraction describes — so the
-                // glass and the content it carries stay in step
-                // (Ann 2026-11-24).
+                // response + dampingFraction describes — so
+                // the glass and the content it carries stay
+                // in step (Ann 2026-11-24).
                 UIView.animate(
                     withDuration: Constants.morphSpringResponse,
                     delay: 0,
@@ -1038,6 +1066,22 @@ class AppInfoProvider {
                     options: [.beginFromCurrentState, .curveEaseOut]
                 ) {
                     hostingController.view.frame = newFrame
+                }
+            } else if slideSpringActive {
+                // A same-size move while the slide flag is
+                // up is the expand's entrance: the formed
+                // dock travelling in from off its edge, on
+                // the slide spring (Ann 2026-12-01).
+                UIView.animate(
+                    withDuration: Constants.slideAnimationDuration,
+                    delay: 0,
+                    usingSpringWithDamping: Constants.slideSpringDamping,
+                    initialSpringVelocity: Constants.slideSpringVelocity,
+                    options: [.beginFromCurrentState, .curveEaseOut]
+                ) {
+                    hostingController.view.frame = newFrame
+                } completion: { _ in
+                    self.slideSpringActive = false
                 }
             } else {
                 UIView.animate(
@@ -1146,31 +1190,17 @@ class AppInfoProvider {
         }
     }
 
-    /// Where the handle sits inside the dock's own frame, in
-    /// frame-local points: the morph's convergence point (Ann
-    /// 2026-11-26). The icons used to gather at the pill's
-    /// center — the deleted orb's seat; they gather at the
-    /// handle now: horizontally the handle's center (half a
-    /// handle's width in from the dock's edge), vertically the
-    /// collapsed frame's center, which is where the handle is
-    /// centered.
-    func convergencePoint(in size: CGSize) -> CGPoint {
-        guard let view = hostingController?.view else {
-            return CGPoint(x: size.width / 2, y: size.height / 2)
-        }
-        let frame = view.frame
-        let collapsedHeight = collapsedDockHeight(for: dockWidth)
-        let screenHeight = keyWindow?.bounds.height ?? frame.maxY
-        let collapsedMidY = calculateTargetY(for: frame, dockHeight: collapsedHeight, screenHeight: screenHeight)
-            + collapsedHeight / 2
-        let handleHalf = LCHiddenDockHandleView.handleWidth(forDockWidth: dockWidth) / 2
-        let x = dockIsOnRightSide(view) ? size.width - handleHalf : handleHalf
-        return CGPoint(x: x, y: collapsedMidY - frame.minY)
-    }
-
     private func dockIsOnRightSide(_ view: UIView) -> Bool {
         let screenWidth = view.superview?.bounds.width ?? view.frame.maxX * 2
         return view.frame.midX > screenWidth / 2
+    }
+
+    /// The edge the dock currently sits on, from its live
+    /// frame: the dock view's icon pop shoves its icons
+    /// toward it.
+    var dockOnRightSide: Bool {
+        guard let view = hostingController?.view else { return true }
+        return dockIsOnRightSide(view)
     }
 
     // Toggle dock hide/show state (hide-to-side). 微珠's multitask
@@ -1192,8 +1222,8 @@ class AppInfoProvider {
     }
 
     /// Probed compat entry: "show the dock from hidden" used
-    /// to restore the orb; with the orb gone it grows the
-    /// dock out of the handle instead — the same motion as
+    /// to restore the orb; with the orb gone it slides the
+    /// dock in from the edge instead — the same motion as
     /// tapping the handle.
     @objc public func showDockFromHidden() {
         expandDockFromHidden()
@@ -1201,20 +1231,25 @@ class AppInfoProvider {
 
     /// Tapping the handle expands the dock directly (Ann
     /// 2026-11-25): the handle is the dock's collapsed form.
-    /// The motion is the collapse run backwards (Ann
-    /// 2026-11-26: sync the expand to the collapse's
-    /// animation): no transform squash — the frame morphs
-    /// from the hidden collapsed frame up to the expanded
-    /// frame on the morph spring while the content morph
-    /// runs in reverse and the icons emerge from the
-    /// handle's spot. One spring, both directions.
+    /// The motion is Weizhu's drawer slide (Ann 2026-12-01):
+    /// the dock is already fully formed — final height,
+    /// icons seated — so it is parked just off its own
+    /// edge and the frame pass carries it in as one piece
+    /// on the slide spring, the icons popping on the same
+    /// beat. (The morph this replaces grew the icons out
+    /// of the handle first and the capsule around them
+    /// second, which read as two motions.)
     @objc public func expandDockFromHidden() {
         DispatchQueue.main.async {
             guard self.isDockHidden, self.isVisible,
-                  self.hostingController?.view != nil else { return }
+                  let view = self.hostingController?.view else { return }
             self.isDockHidden = false
             self.isCollapsed = false
+            let target = self.targetDockFrame()
+            view.frame = target.offsetBy(dx: self.slideOutwardOffset(for: target), dy: 0)
+            self.slideSpringActive = true
             self.updateDockFrame()
+            self.dockPopGeneration += 1
         }
     }
 
@@ -1222,20 +1257,34 @@ class AppInfoProvider {
         DispatchQueue.main.async {
             // Collapsing IS hiding (Ann 2026-11-25, later):
             // the handle is the dock's only collapsed form.
-            // The motion is the previous build's collapse,
-            // restored at Ann's word (2026-11-26: that one was
-            // perfect): NO transform squash — the frame morphs
-            // to the hidden collapsed frame on the morph
-            // spring while the content morph converges the
-            // icons onto the handle's spot, and the handle
-            // fades in where the dock lands. The two-axis
-            // squash the single-form build tried stacked a
-            // second, rubbery deformation on top of the morph
-            // and squashed toward the frame's center instead
-            // of the handle; it is gone.
-            self.isCollapsed = true
-            self.isDockHidden = true
-            self.updateDockFrame()
+            // The motion is the expand's slide run backwards
+            // (Ann 2026-12-01): the formed dock travels out
+            // past its edge as one piece on the slide spring,
+            // and only once it is off screen do the flags
+            // flip and the frame settle into the hidden
+            // parked frame the handle sync hangs off.
+            if self.slideOutInFlight { return }
+            guard let view = self.hostingController?.view else {
+                self.isCollapsed = true
+                self.isDockHidden = true
+                return
+            }
+            self.slideOutInFlight = true
+            let outFrame = view.frame.offsetBy(dx: self.slideOutwardOffset(for: view.frame), dy: 0)
+            UIView.animate(
+                withDuration: Constants.slideAnimationDuration,
+                delay: 0,
+                usingSpringWithDamping: Constants.slideSpringDamping,
+                initialSpringVelocity: Constants.slideSpringVelocity,
+                options: [.beginFromCurrentState, .curveEaseOut]
+            ) {
+                view.frame = outFrame
+            } completion: { _ in
+                self.slideOutInFlight = false
+                self.isCollapsed = true
+                self.isDockHidden = true
+                self.updateDockFrame(animated: false)
+            }
         }
     }
 
@@ -1606,28 +1655,57 @@ public struct MultitaskDockSwiftView: View {
     @State private var homeLongPressTriggered = false
     @State private var showCloseAllConfirm = false
 
-    /// Morph progress for the collapse/expand animation: 0 is
-    /// collapsed, 1 the full capsule. A single spring-animated
-    /// value drives the icons' travel and the end padding, so
-    /// the morph is one motion (Ann 2026-11-24).
-    /// isCollapsed stays the logical state (frame size, hit
-    /// testing); this is its animated shadow.
-    @State private var morphProgress: CGFloat = 0
+    /// The icons' pop state (Ann 2026-12-01, Weizhu's pop
+    /// ported): seated (true) at rest. An opening dock
+    /// snaps it off and springs it back on, which is what
+    /// runs the pop (see runIconPop); the per-icon
+    /// .animation in the stack carries each icon's delay.
+    @State private var popShown = true
 
-    private var morphSpring: Animation {
-        .spring(response: MultitaskDockManager.Constants.morphSpringResponse, dampingFraction: MultitaskDockManager.Constants.morphSpringDamping)
+    /// How the icons pop in when the dock opens: 0 one
+    /// after another from the bottom slot up, 1 all
+    /// together, 2 off (the icons just ride the slide).
+    @AppStorage("LCDockIconPopMode", store: LCUtils.appGroupUserDefault) private var iconPopMode = 0
+
+    /// The pop's hidden-state x offset: toward the dock's
+    /// own edge, by the icon's height (capped, as Weizhu
+    /// caps it) plus a margin.
+    private var popHiddenOffsetX: CGFloat {
+        let magnitude = min(dockManager.adaptiveIconSize, 56) + 16
+        return dockManager.dockOnRightSide ? magnitude : -magnitude
     }
 
-    /// Offset that pulls an expanded element back onto the
-    /// stack's center at morphProgress 0; as the spring runs,
-    /// every element rides it out to its own slot — past it,
-    /// briefly, when the jelly spring overshoots. The stack
-    /// itself is then shifted so that gathering center lands
-    /// on the handle (see convergenceShift).
-    private func morphOffset(for index: Int, total: Int) -> CGFloat {
-        let center = Double(total - 1) / 2
-        let slot = (Double(index) - center) * Double(dockManager.adaptiveIconSize + 8)
-        return CGFloat(-slot) * (1 - morphProgress)
+    /// One slot's pop spring (Weizhu's values: response
+    /// 0.42, damping 0.62), delayed by the mode: together
+    /// mode starts every slot at once; staggered mode
+    /// starts the bottom slot first and walks up, the
+    /// step capped so a full dock's cascade spans at
+    /// most 0.3s.
+    private func popAnimation(forSlot slot: Int, total: Int) -> Animation {
+        let spring = Animation.spring(response: 0.42, dampingFraction: 0.62)
+        if iconPopMode == 1 {
+            return spring.delay(0.02)
+        }
+        let step = min(0.05, 0.3 / Double(max(1, total - 1)))
+        let fromBottom = Double(total - 1 - slot)
+        return spring.delay(0.02 + fromBottom * step)
+    }
+
+    /// Runs the icon pop for the opening the manager just
+    /// announced: snap the icons to their hidden state
+    /// with animations off (the dock is still off screen
+    /// or just starting to travel), then let them spring
+    /// home on the next tick, each on its own delay.
+    private func runIconPop() {
+        guard iconPopMode != 2 else { return }
+        let generation = dockManager.dockPopGeneration
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { popShown = false }
+        DispatchQueue.main.async {
+            guard dockManager.dockPopGeneration == generation else { return }
+            popShown = true
+        }
     }
 
     /// The pull scrub's candidate slot for a finger
@@ -1646,10 +1724,10 @@ public struct MultitaskDockSwiftView: View {
     }
 
     /// The scrub lens's offset for a candidate slot:
-    /// the slots centre on the stack, a pitch apart —
-    /// the same geometry as morphOffset. (A helper,
-    /// like the height below: spelled inline in the
-    /// body, these sums outran the type checker.)
+    /// the slots centre on the stack, a pitch apart.
+    /// (A helper, like the height below: spelled
+    /// inline in the body, these sums outran the
+    /// type checker.)
     private func scrubLensOffset(for candidate: Int) -> CGFloat {
         let center = Double(dockManager.apps.count) / 2
         let pitch = Double(dockManager.adaptiveIconSize + 8)
@@ -1666,20 +1744,6 @@ public struct MultitaskDockSwiftView: View {
         return icons + gaps
     }
 
-    /// The uniform shift that moves the morph's gathering
-    /// point from the frame's center to the handle's spot
-    /// (Ann 2026-11-26): at progress 0 every element sits
-    /// exactly on the handle; at 1 the shift is zero and
-    /// every slot is exact.
-    private func convergenceShift(in size: CGSize) -> CGSize {
-        let point = dockManager.convergencePoint(in: size)
-        let rest = 1 - morphProgress
-        return CGSize(
-            width: (point.x - size.width / 2) * rest,
-            height: (point.y - size.height / 2) * rest
-        )
-    }
-    
     // Calculate dynamic padding based on user settings
     private var dynamicPadding: CGFloat {
         let basePadding: CGFloat = 4
@@ -1689,19 +1753,21 @@ public struct MultitaskDockSwiftView: View {
 
     
     /// The dock's stack — the icons, the Home tile
-    /// and the scrub's glass block — with the
-    /// modifiers that ride the morph. Its own
-    /// function: written inline in the body, the
-    /// whole expression outran the type checker
-    /// (its error named the stack's .frame line;
-    /// its advice was to break the expression up).
+    /// and the scrub's glass block. Its own function:
+    /// written inline in the body, the whole
+    /// expression outran the type checker (its error
+    /// named the stack's .frame line; its advice was
+    /// to break the expression up).
     @ViewBuilder
-    private func dockStack(size: CGSize) -> some View {
+    private func dockStack() -> some View {
         ZStack {
             VStack(spacing: 8) {
                 ForEach(Array(dockManager.apps.enumerated()), id: \.element.id) { pair in
                     AppIconView(app: pair.element)
-                        .offset(y: morphOffset(for: pair.offset, total: dockManager.apps.count + 1))
+                        .opacity(popShown || iconPopMode == 2 ? 1 : 0)
+                        .scaleEffect(popShown || iconPopMode == 2 ? 1 : 0.6)
+                        .offset(x: popShown || iconPopMode == 2 ? 0 : popHiddenOffsetX)
+                        .animation(popAnimation(forSlot: pair.offset, total: dockManager.apps.count + 1), value: popShown)
                 }
 
                 // Home button (Ann 2026-11-23, replacing
@@ -1733,26 +1799,20 @@ public struct MultitaskDockSwiftView: View {
                                 showCloseAllConfirm = true
                             }
                     )
-                    .offset(y: morphOffset(for: dockManager.apps.count, total: dockManager.apps.count + 1))
+                    .opacity(popShown || iconPopMode == 2 ? 1 : 0)
+                    .scaleEffect(popShown || iconPopMode == 2 ? 1 : 0.6)
+                    .offset(x: popShown || iconPopMode == 2 ? 0 : popHiddenOffsetX)
+                    .animation(popAnimation(forSlot: dockManager.apps.count, total: dockManager.apps.count + 1), value: popShown)
             }
-            // The stack must not size the dock while it is
-            // collapsed: the glass hugs the container, so a
-            // full-height stack in the tree stretched the
-            // collapsed dock into a pill (Ann 2026-11-24,
-            // first jelly build). Its layout height rides
-            // the morph — zero while collapsed, full at the
-            // capsule — while the icons themselves overflow
-            // the small layout frame on their offsets and
-            // are revealed by the capsule clip as it grows.
-            .frame(height: stackFullHeight * morphProgress)
-            // The icons reach full opacity early in the
-            // morph (progress 0.2, while they are still near
-            // the collapsed spot and the growing glass clips
-            // their travel); the same function of progress
-            // runs in reverse on collapse.
-            .opacity(Double(min(1, morphProgress * 5)))
+            // The stack always lays out at its full
+            // height: the dock is formed at every moment
+            // now — openings slide the whole capsule in
+            // rather than growing it (Ann 2026-12-01) —
+            // and the only frames smaller than this are
+            // off screen, where the overflow cannot be
+            // seen.
+            .frame(height: stackFullHeight)
             .allowsHitTesting(!dockManager.isCollapsed)
-            .offset(convergenceShift(in: size))
 
             // The pull scrub's glass block (Ann
             // 2026-11-30): while a committed pull's
@@ -1771,50 +1831,21 @@ public struct MultitaskDockSwiftView: View {
     public var body: some View {
         GeometryReader { g in
             // One stack, always in the tree (Ann 2026-11-24):
-            // the morph is the icons travelling from the
-            // collapsed seat out to their slots on a single
-            // spring (see morphProgress / morphOffset) — no
-            // content swap, no per-element transitions, no
-            // stagger delays left.
-            dockStack(size: g.size)
-            .onChange(of: dockManager.isCollapsed) { collapsed in
-                withAnimation(morphSpring) {
-                    morphProgress = collapsed ? 0 : 1
-                }
-            }
-            .onChange(of: dockManager.dockPullProgress) { progress in
-                if let progress = progress {
-                    // A live pull owns the morph: ride
-                    // the finger exactly, no spring.
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
-                        morphProgress = progress
-                    }
-                } else {
-                    // The pull let go: settle wherever
-                    // the logical state says, on the
-                    // morph spring (the commit already
-                    // flipped it; the retract left it
-                    // collapsed).
-                    withAnimation(morphSpring) {
-                        morphProgress = dockManager.isCollapsed ? 0 : 1
-                    }
-                }
+            // the dock is always fully formed — openings
+            // slide it in whole (the manager's slide) and
+            // the icons pop on the same beat.
+            dockStack()
+            .onChange(of: dockManager.dockPopGeneration) { _ in
+                runIconPop()
             }
             .onChange(of: dockManager.dockScrubFingerY) { y in
                 dockManager.setDockScrubCandidate(scrubCandidate(forY: y, in: g.size))
             }
-            .onAppear {
-                morphProgress = dockManager.isCollapsed ? 0 : 1
-            }
             .padding(.horizontal, dynamicPadding)
-            // Expanded, the pill's curved ends need extra room at
-            // the top and bottom so the end icons stay inside the
-            // glass (see dockEndExtra); collapsed there is none.
-            // The morph progress interpolates it, so the ends
-            // grow out with the same spring as everything else.
-            .padding(.vertical, dynamicPadding + dockManager.dockEndExtra(for: dockManager.dockWidth) * morphProgress)
+            // The pill's curved ends need extra room at
+            // the top and bottom so the end icons stay
+            // inside the glass (see dockEndExtra).
+            .padding(.vertical, dynamicPadding + dockManager.dockEndExtra(for: dockManager.dockWidth))
             .alert("lc.multitask.closeAllTitle".loc, isPresented: $showCloseAllConfirm) {
                 Button("lc.common.no".loc, role: .cancel) {}
                 Button("lc.multitask.closeAllConfirm".loc, role: .destructive) {
@@ -1822,8 +1853,7 @@ public struct MultitaskDockSwiftView: View {
                 }
             }
             // Pill-shaped dock (Ann 2026-11-22): a capsule reads as
-            // one floating control, not a panel. (This tree only
-            // renders while expanded or mid-morph; the collapsed
+            // one floating control, not a panel. (The collapsed
             // resting visual is the handle.)
             .modifier { content in
                 if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
@@ -1839,15 +1869,10 @@ public struct MultitaskDockSwiftView: View {
                     )
                 }
             }
-            // Clip everything to the pill: while the frame grows
-            // or shrinks, elements are only visible inside the
-            // capsule, so the expansion reads as a reveal instead
-            // of icons poking out of the glass (Ann 2026-11-23).
+            // Clip everything to the pill, so nothing can
+            // poke out of the glass (Ann 2026-11-23).
             .clipShape(Capsule())
             .scaleEffect(dockManager.isVisible ? 1.0 : 0.8)
-            // isCollapsed-keyed values ride the morph spring
-            // like everything else in the collapse change.
-            .animation(morphSpring, value: dockManager.isCollapsed)
             .offset(dragOffset)
             .position(x: g.size.width / 2, y: g.size.height / 2)
         }
@@ -1966,7 +1991,6 @@ public struct MultitaskDockSwiftView: View {
                 }
             }
         )
-        .animation(morphSpring, value: dockManager.isCollapsed)
         .animation(.spring(response: MultitaskDockManager.Constants.longAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.dockWidth)
         .animation(.spring(response: MultitaskDockManager.Constants.longAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.settingsChanged)
     }
