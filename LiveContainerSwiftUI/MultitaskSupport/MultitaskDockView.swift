@@ -525,22 +525,6 @@ class AppInfoProvider {
         }
     }
 
-    /// The moment a slide is triggered the handle gets
-    /// out of the way (Ann 2026-12-01): it used to ride
-    /// the slide out — fading slowly with the recall, or
-    /// sitting at full strength through a whole pull —
-    /// and read as a smudge on the half-travelled dock.
-    /// Fade it fast, in place: the pull's gesture lives
-    /// on the handle, so it stays in the hierarchy until
-    /// the frame pass formally removes it (commit) or
-    /// the handle sync restores it (retract).
-    private func fadeHandleOutForSlide() {
-        guard let handle = hiddenHandle, handle.alpha > 0 else { return }
-        UIView.animate(withDuration: 0.12) {
-            handle.alpha = 0
-        }
-    }
-
     // MARK: - The handle's pull
 
     /// The handle's pieces (Ann 2026-11-30): the
@@ -637,7 +621,6 @@ class AppInfoProvider {
             // scrim, as before.
             guard let handle = hiddenHandle, let parent = handle.superview else { return }
             buildPullBackdropIfNeeded(in: parent)
-            fadeHandleOutForSlide()
             dockPullPeeking = true
             // The icons pop in as the dock starts to
             // travel, on the same beat as a tap's slide
@@ -648,6 +631,12 @@ class AppInfoProvider {
         if dockPullPeeking {
             applyDockPullProgress(progress)
         }
+        // The handle's fade is scrubbed by the same
+        // progress (Ann 2026-12-01): pulled halfway it is
+        // half gone, and pushing back brings it back in
+        // exact step — no fixed-timer fade racing the
+        // finger in either direction.
+        hiddenHandle?.alpha = 0.85 * (1 - progress)
     }
 
     /// The dock surface's side of a live pull: the
@@ -858,21 +847,7 @@ class AppInfoProvider {
             removeHiddenHandle()
             return
         }
-        let handle: LCHiddenDockHandleView
-        if let existing = hiddenHandle {
-            handle = existing
-        } else {
-            handle = LCHiddenDockHandleView()
-            handle.onExpand = { [weak self] in self?.handleHandleTap() }
-            handle.onPullOpen = { [weak self] phase, inward in
-                self?.handlePullOpen(phase: phase, inward: inward)
-            }
-            handle.onPullScrub = { [weak self] phase, fingerY in
-                self?.handleDockScrub(phase: phase, fingerY: fingerY)
-            }
-            handle.onMoveEnd = { [weak self] centerY, isOnRightSide in self?.moveHiddenDock(centerY: centerY, isOnRightSide: isOnRightSide) }
-            hiddenHandle = handle
-        }
+        let handle = makeHiddenHandleIfNeeded()
         if handle.superview !== parent {
             parent.addSubview(handle)
             handle.fadeIn()
@@ -884,13 +859,36 @@ class AppInfoProvider {
                 handle.alpha = 0.85
             }
         }
+        positionHiddenHandle(handle, dockFrame: dockFrame, isOnRightSide: isOnRightSide)
+    }
+
+    /// The handle, created and wired on first use.
+    private func makeHiddenHandleIfNeeded() -> LCHiddenDockHandleView {
+        if let existing = hiddenHandle {
+            return existing
+        }
+        let handle = LCHiddenDockHandleView()
+        handle.onExpand = { [weak self] in self?.handleHandleTap() }
+        handle.onPullOpen = { [weak self] phase, inward in
+            self?.handlePullOpen(phase: phase, inward: inward)
+        }
+        handle.onPullScrub = { [weak self] phase, fingerY in
+            self?.handleDockScrub(phase: phase, fingerY: fingerY)
+        }
+        handle.onMoveEnd = { [weak self] centerY, isOnRightSide in self?.moveHiddenDock(centerY: centerY, isOnRightSide: isOnRightSide) }
+        hiddenHandle = handle
+        return handle
+    }
+
+    /// Plant the handle at its edge spot for a frame:
+    /// the handle is the collapsed dock (Ann 2026-11-25) —
+    /// the collapsed height, only the width is squeezed —
+    /// and it follows the dock's size when that is resized.
+    private func positionHiddenHandle(_ handle: LCHiddenDockHandleView, dockFrame: CGRect, isOnRightSide: Bool) {
         handle.isOnRightSide = isOnRightSide
         handle.dragVerticalMargin = Constants.dockVerticalMargin
         handle.useLiquidGlass = SharedModel.isLiquidGlassEnabled
         handle.pullOpenTravel = handlePullTravel
-        // The handle is the collapsed dock (Ann 2026-11-25):
-        // the collapsed height, only the width is squeezed —
-        // and it follows the dock's size when that is resized.
         let handleHeight = collapsedDockHeight(for: dockWidth)
         let handleWidth = LCHiddenDockHandleView.handleWidth(forDockWidth: dockWidth)
         handle.pillWidth = handleWidth
@@ -908,6 +906,31 @@ class AppInfoProvider {
         let x = isOnRightSide ? screenBounds.width - handleWidth : 0
         handle.frame = CGRect(x: x, y: y, width: handleWidth, height: frameHeight)
         handle.setNeedsLayout()
+    }
+
+    /// Plant the handle BEFORE a slide-out runs (Ann
+    /// 2026-12-01): the collapse used to flip its flags
+    /// only once the dock was off screen and let the sync
+    /// fade the handle in afterwards — its own 0.25s fade
+    /// starting from zero — so the edge sat empty for a
+    /// beat after the dock parked. Planting the handle up
+    /// front (invisible when fresh, at its scrubbed alpha
+    /// when a pull is retracting) lets hideDockToSide
+    /// crossfade it inside the slide's own animation:
+    /// the dock leaves as the handle arrives, one motion.
+    /// The completion's frame pass then finds the handle
+    /// already planted at full strength and just re-frames
+    /// it, so nothing about the settled state changes.
+    private func plantHiddenHandleForSlideOut(currentFrame: CGRect, isOnRightSide: Bool) -> LCHiddenDockHandleView? {
+        guard isVisible, let parent = hostingController?.view.superview else { return nil }
+        let handle = makeHiddenHandleIfNeeded()
+        if handle.superview !== parent {
+            handle.alpha = 0
+            parent.addSubview(handle)
+            handle.refreshGripColor()
+        }
+        positionHiddenHandle(handle, dockFrame: currentFrame, isOnRightSide: isOnRightSide)
+        return handle
     }
 
     /// The handle was dropped and snapped to an edge: plant
@@ -1255,7 +1278,27 @@ class AppInfoProvider {
                   let view = self.hostingController?.view else { return }
             self.isDockHidden = false
             self.isCollapsed = false
-            self.fadeHandleOutForSlide()
+            // The handle fades out on the slide's own
+            // spring (Ann 2026-12-01), in step with the
+            // dock travelling in — not on a fixed timer
+            // that finished long before the dock arrived.
+            // It leaves the bookkeeping first so the frame
+            // pass below doesn't yank it mid-fade; the
+            // animation's completion takes it off screen.
+            if let handle = self.hiddenHandle {
+                self.hiddenHandle = nil
+                UIView.animate(
+                    withDuration: Constants.slideAnimationDuration,
+                    delay: 0,
+                    usingSpringWithDamping: Constants.slideSpringDamping,
+                    initialSpringVelocity: Constants.slideSpringVelocity,
+                    options: [.beginFromCurrentState, .curveEaseOut]
+                ) {
+                    handle.alpha = 0
+                } completion: { _ in
+                    handle.removeFromSuperview()
+                }
+            }
             let target = self.targetDockFrame()
             view.frame = target.offsetBy(dx: self.slideOutwardOffset(for: target), dy: 0)
             self.slideSpringActive = true
@@ -1282,6 +1325,11 @@ class AppInfoProvider {
             }
             self.slideOutInFlight = true
             let outFrame = view.frame.offsetBy(dx: self.slideOutwardOffset(for: view.frame), dy: 0)
+            // The handle crossfades in inside the same
+            // animation (Ann 2026-12-01): planted up front,
+            // it reaches full strength exactly as the dock
+            // leaves — no empty beat at the edge.
+            let handle = self.plantHiddenHandleForSlideOut(currentFrame: view.frame, isOnRightSide: self.slideOutwardOffset(for: view.frame) > 0)
             UIView.animate(
                 withDuration: Constants.slideAnimationDuration,
                 delay: 0,
@@ -1290,6 +1338,7 @@ class AppInfoProvider {
                 options: [.beginFromCurrentState, .curveEaseOut]
             ) {
                 view.frame = outFrame
+                handle?.alpha = 0.85
             } completion: { _ in
                 self.slideOutInFlight = false
                 self.isCollapsed = true
