@@ -18,11 +18,13 @@
       "versionDate": "2026-12-01T00:00:00Z",
       "versionDescription": "构建自提交 9efe863：当前已发布的二合一版本。",
       "downloadURL": "https://github.com/vaeann/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa",
-      "localizedDescription": "无需真正安装，就能在 LiveContainer 里运行 iOS 应用！",
+      "localizedDescription": "LiveContainer 与 SideStore 的二合一版本：无需真正安装，就能在 LiveContainer 里运行 iOS 应用。内置 SideStore，可直接续签和管理应用，支持蜂窝数据刷新。无需越狱，无需电脑。",
       "iconURL": "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/AppIcon1024.png",
       "tintColor": "#0784FC",
       "screenshotURLs": [
-        "https://raw.githubusercontent.com/LiveContainer/LiveContainer/main/screenshots/1.png"
+        "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/combo-1.jpg",
+        "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/combo-2.jpg",
+        "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/combo-3.jpg"
       ],
       "category": "utilities",
       "size": 0,
