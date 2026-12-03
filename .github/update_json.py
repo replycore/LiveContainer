@@ -343,12 +343,13 @@ def preserved_channels(previous_app, template_app):
 
     The previously published feed is the live truth and wins; the
     committed template is the fallback (first channeled build, or
-    the previous feed could not be read). A stable entry whose
-    downloadURL still points into the rolling nightly release is
-    a leftover mirror from before the channels were separated,
-    not a promotion, and is ignored: a real promotion always
-    points at a permanent per-version release, because the
-    nightly asset is overwritten by the next build.
+    the previous feed could not be read). The "stable" track is
+    never preserved: this fork only ships nightly, and the
+    inherited vaeann stable entry (3.8.14.319) points at a
+    download URL that 404s, so the in-app updater offers it as
+    a "newer" version (319 > 8) and the update fails with
+    "file does not exist". Drop it rather than keep offering
+    a broken build.
     """
     picked = {}
     for source in (previous_app, template_app):
@@ -356,23 +357,17 @@ def preserved_channels(previous_app, template_app):
             continue
         for channel in source.get("releaseChannels", []):
             track = channel.get("track")
-            if not track or track == "nightly" or track in picked:
+            if not track or track in ("nightly", "stable") or track in picked:
                 continue
             releases = channel.get("releases") or []
             if not releases:
                 continue
-            first = releases[0]
-            if track == "stable" and (
-                first.get("version") == "0.0.0"
-                or "/releases/download/nightly/" in first.get("downloadURL", "")
-            ):
-                continue
             picked[track] = channel
-    ordered = [picked[t] for t in ("stable", "alpha") if t in picked]
+    ordered = [picked[t] for t in ("alpha",) if t in picked]
     ordered.extend(
         channel
         for track, channel in picked.items()
-        if track not in ("stable", "alpha")
+        if track not in ("alpha",)
     )
     return ordered
 

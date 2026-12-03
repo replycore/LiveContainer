@@ -150,6 +150,15 @@ class AppInfoProvider {
     /// hideDockToSide) by name.
     @Published var isDockHidden: Bool = false
 
+    /// The tap morph's progress (Fan: dock tap morph, 2026-12-03):
+    /// 0 = the capsule shrunk to the pill at the edge, 1 = fully
+    /// formed. The SwiftUI stack scales/fades with it on the same
+    /// spring as the frame, so a tap grows the dock out of the pill
+    /// as ONE element instead of sliding a separate dock in over
+    /// it. 1 at rest; 0 while hidden, so the next expand starts at
+    /// the pill.
+    @Published var dockMorphProgress: CGFloat = 1
+
     /// Status bar fix state: whether the host status bar override is
     /// currently applied.
     private var statusBarFixApplied = false
@@ -500,6 +509,10 @@ class AppInfoProvider {
     /// takeover path (the dock surface was hidden from
     /// outside) both end here.
     private func removeHiddenHandle() {
+        // Fan: the handle is going away — a fan session cannot
+        // outlive it (the dock recalls, or an external takeover
+        // hides the surface).
+        fanQuickSwitch?.dismissQuickSwitch()
         // A live pull cannot outlive its handle: if
         // the handle goes (the dock recalls, an
         // external takeover hides the surface), the
@@ -571,7 +584,15 @@ class AppInfoProvider {
     /// reaching the end is what commits the open.
     private var handlePullTravel: CGFloat { 48 }
 
-    /// The handle's tap: the dock slides in over it.
+    /// The fan quick switcher (Fan: 2026-12-03): the inward pull
+    /// on the hidden handle summons the fan instead of the dock
+    /// (see handleFanSummon). Created lazily; it owns only the
+    /// ribbon and the session — the pill stays the manager's
+    /// (hiddenHandle), lent to the controller per event.
+    private var fanQuickSwitch: FanQuickSwitchController?
+
+    /// The handle's tap: the dock morphs out of it (Fan
+    /// 2026-12-03 — see expandDockFromHidden).
     private func handleHandleTap() {
         expandDockFromHidden()
     }
@@ -596,6 +617,20 @@ class AppInfoProvider {
         case .cancelled:
             retractPull()
         }
+    }
+
+    /// The handle's inward pull, now the fan's summon (Fan:
+    /// 2026-12-03): forward it to the fan controller, lending it
+    /// the pill the pull hangs off. The dock-open pull above stays
+    /// in place but never fires while the fan is wired (see
+    /// LCHiddenDockHandleView.reportPull) — kept for
+    /// merge-friendliness, not deleted.
+    private func handleFanSummon(phase: LCQuickSwitchPhase, travel: CGPoint, velocity: CGPoint) {
+        if fanQuickSwitch == nil {
+            fanQuickSwitch = FanQuickSwitchController(dockManager: self)
+        }
+        fanQuickSwitch?.pill = hiddenHandle
+        fanQuickSwitch?.handleQuickSwitch(phase: phase, travel: travel, velocity: velocity)
     }
 
     private func updatePull(progress: CGFloat) {
@@ -772,6 +807,13 @@ class AppInfoProvider {
         handle.onExpand = { [weak self] in self?.handleHandleTap() }
         handle.onPullOpen = { [weak self] phase, inward in
             self?.handlePullOpen(phase: phase, inward: inward)
+        }
+        // Fan (2026-12-03): the inward pull summons the fan, not
+        // the dock — the handle reports it here. onPullOpen above
+        // stays wired but never fires while the fan is wired (see
+        // LCHiddenDockHandleView.reportPull).
+        handle.onFanSummon = { [weak self] phase, travel, velocity in
+            self?.handleFanSummon(phase: phase, travel: travel, velocity: velocity)
         }
         handle.onMoveEnd = { [weak self] centerY, isOnRightSide in self?.moveHiddenDock(centerY: centerY, isOnRightSide: isOnRightSide) }
         hiddenHandle = handle
@@ -1065,6 +1107,11 @@ class AppInfoProvider {
             // fades in at the edge.
             self.isCollapsed = true
             self.isDockHidden = true
+            // Fan: a fresh session starts at the pill — the
+            // morph's 0 — so the first tap grows out of it.
+            var noAnim = Transaction()
+            noAnim.disablesAnimations = true
+            withTransaction(noAnim) { self.dockMorphProgress = 0 }
 
             let screenBounds = keyWindow.bounds
             let currentDockWidth = self.dockWidth
@@ -1114,6 +1161,9 @@ class AppInfoProvider {
                 self.isDockHidden = false
                 hostingController.view.transform = .identity
                 self.syncTapOutsideScrim()
+                // Fan: the dock is going away — any fan session
+                // goes with it.
+                self.fanQuickSwitch?.dismissQuickSwitch()
                 // A dismissed dock leaves no handle behind either.
                 self.hiddenHandle?.removeFromSuperview()
                 self.hiddenHandle = nil
@@ -1162,46 +1212,49 @@ class AppInfoProvider {
 
     /// Tapping the handle expands the dock directly (Ann
     /// 2026-11-25): the handle is the dock's collapsed form.
-    /// The motion is Weizhu's drawer slide (Ann 2026-12-01):
-    /// the dock is already fully formed — final height,
-    /// icons seated — so it is parked just off its own
-    /// edge and the frame pass carries it in as one piece
-    /// on the slide spring, the icons popping on the same
-    /// beat. (The morph this replaces grew the icons out
-    /// of the handle first and the capsule around them
-    /// second, which read as two motions.)
+    /// The motion is a MORPH (Fan 2026-12-03, replacing Weizhu's
+    /// drawer slide of 2026-12-01): the dock is NOT a separate
+    /// formed capsule sliding in over the pill — the capsule
+    /// starts at the pill's own rect and grows out of it, the
+    /// frame and the content (dockMorphProgress) riding ONE
+    /// morph spring, so the tap reads as one element deforming,
+    /// not a second dock appearing on top of the pill.
     @objc public func expandDockFromHidden() {
         DispatchQueue.main.async {
             guard self.isDockHidden, self.isVisible,
                   let view = self.hostingController?.view else { return }
+            // 1. Park the hosting view on the pill's body rect,
+            //    with the morph at 0 (content shrunk + faded):
+            //    the capsule's start state IS the pill.
+            let screenWidth = self.keyWindow?.bounds.width ?? view.frame.maxX * 2
+            let onRight: Bool
+            let pillCenterY: CGFloat
+            if let handle = self.hiddenHandle {
+                onRight = handle.frame.minX > 0
+                pillCenterY = handle.frame.midY
+            } else {
+                onRight = self.dockIsOnRightSide(view)
+                pillCenterY = view.frame.midY
+            }
+            let pillWidth = LCHiddenDockHandleView.handleWidth(forDockWidth: self.dockWidth)
+            let pillHeight = self.collapsedDockHeight(for: self.dockWidth)
+            let pillX = onRight ? screenWidth - pillWidth : 0
+            view.frame = CGRect(x: pillX, y: pillCenterY - pillHeight / 2, width: pillWidth, height: pillHeight)
+            var noAnim = Transaction()
+            noAnim.disablesAnimations = true
+            withTransaction(noAnim) { self.dockMorphProgress = 0 }
             self.isDockHidden = false
             self.isCollapsed = false
-            // The handle fades out on the slide's own
-            // spring (Ann 2026-12-01), in step with the
-            // dock travelling in — not on a fixed timer
-            // that finished long before the dock arrived.
-            // It leaves the bookkeeping first so the frame
-            // pass below doesn't yank it mid-fade; the
-            // animation's completion takes it off screen.
-            if let handle = self.hiddenHandle {
-                self.hiddenHandle = nil
-                UIView.animate(
-                    withDuration: Constants.slideAnimationDuration,
-                    delay: 0,
-                    usingSpringWithDamping: Constants.slideSpringDamping,
-                    initialSpringVelocity: Constants.slideSpringVelocity,
-                    options: [.beginFromCurrentState, .curveEaseOut]
-                ) {
-                    handle.alpha = 0
-                } completion: { _ in
-                    handle.removeFromSuperview()
-                }
-            }
-            let target = self.targetDockFrame()
-            view.frame = target.offsetBy(dx: self.slideOutwardOffset(for: target), dy: 0)
-            self.slideSpringActive = true
+            // 2. The frame pass grows the capsule to its full
+            //    frame on the morph spring (a size change runs on
+            //    it — see applyNewFrame); the handle fades out
+            //    through the sync below, and the content rides
+            //    the same spring via dockMorphProgress. No slide
+            //    flag, no icon pop: the morph IS the entrance.
             self.updateDockFrame()
-            self.dockPopGeneration += 1
+            withAnimation(.spring(response: Constants.morphSpringResponse, dampingFraction: Constants.morphSpringDamping)) {
+                self.dockMorphProgress = 1
+            }
         }
     }
 
@@ -1242,6 +1295,10 @@ class AppInfoProvider {
                 self.isCollapsed = true
                 self.isDockHidden = true
                 self.updateDockFrame(animated: false)
+                // Fan: the next expand starts at the pill again.
+                var noAnim = Transaction()
+                noAnim.disablesAnimations = true
+                withTransaction(noAnim) { self.dockMorphProgress = 0 }
             }
         }
     }
@@ -1509,6 +1566,11 @@ class AppInfoProvider {
                 } else {
                     self.isCollapsed = false
                     self.updateDockFrame()
+                    // Fan: the content rides the frame's morph
+                    // spring (see expandDockFromHidden).
+                    withAnimation(.spring(response: Constants.morphSpringResponse, dampingFraction: Constants.morphSpringDamping)) {
+                        self.dockMorphProgress = 1
+                    }
                 }
             } else {
                 self.hideDockToSide()
@@ -1683,6 +1745,24 @@ public struct MultitaskDockSwiftView: View {
         return max(basePadding, basePadding + extraPadding)
     }
 
+    /// The tap morph's resting scale (Fan 2026-12-03): how far the
+    /// formed capsule must shrink to sit inside the pill it grows
+    /// out of — the smaller of the width and height ratios, so it
+    /// never pokes out of the pill at the start of the morph.
+    private var morphRestScale: CGFloat {
+        let pillWidth = LCHiddenDockHandleView.handleWidth(forDockWidth: dockManager.dockWidth)
+        let capsuleHeight = stackFullHeight + 2 * (dynamicPadding + dockManager.dockEndExtra(for: dockManager.dockWidth))
+        guard dockManager.dockWidth > 0, capsuleHeight > 0 else { return 1 }
+        return min(pillWidth / dockManager.dockWidth, dockManager.dockWidth / capsuleHeight)
+    }
+
+    /// The morph's scale for the current progress: the resting
+    /// scale at the pill, 1 when fully formed.
+    private var morphScale: CGFloat {
+        let p = dockManager.dockMorphProgress
+        return morphRestScale + (1 - morphRestScale) * p
+    }
+
     
     /// The dock's stack — the icons and the Home
     /// tile. Its own function:
@@ -1789,6 +1869,12 @@ public struct MultitaskDockSwiftView: View {
             // Clip everything to the pill, so nothing can
             // poke out of the glass (Ann 2026-11-23).
             .clipShape(Capsule())
+            // The tap morph's content side (Fan 2026-12-03): the
+            // stack scales down to the pill and fades with
+            // dockMorphProgress, on the same spring as the frame,
+            // so the capsule grows out of the pill as one element.
+            .opacity(dockManager.dockMorphProgress)
+            .scaleEffect(morphScale)
             .scaleEffect(dockManager.isVisible ? 1.0 : 0.8)
             .offset(dragOffset)
             .position(x: g.size.width / 2, y: g.size.height / 2)
@@ -2352,7 +2438,9 @@ enum LCHandlePullPhase {
     case cancelled
 }
 
-private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate {
+/// The fan file (LCFanQuickSwitch.swift) borrows this class for
+/// the session's pill, so it is module-internal, not private.
+final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate {
     /// The handle's width is a fixed share of the dock's width
     /// (Ann 2026-11-25): resize the dock and the handle follows
     /// — and the collapse squash, which compresses the dock to
@@ -2373,6 +2461,14 @@ private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate 
     /// the drag's inward travel in points, for the
     /// manager to measure progress with.
     var onPullOpen: ((LCHandlePullPhase, CGFloat) -> Void)?
+    /// The fan summon (Fan 2026-12-03): the same inward
+    /// pull, reported as the fan's beats instead — began /
+    /// changed / ended / cancelled, carrying the finger's
+    /// travel from its drag start and, at the end, its
+    /// velocity. When this is wired the pull summons the
+    /// fan, not the dock (see reportPull); onPullOpen then
+    /// never fires.
+    var onFanSummon: ((LCQuickSwitchPhase, CGPoint, CGPoint) -> Void)?
     /// The handle was dropped and snapped: it rests at this
     /// center Y, on this side of the screen.
     var onMoveEnd: ((CGFloat, Bool) -> Void)?
@@ -2793,6 +2889,27 @@ private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate 
         onExpand?()
     }
 
+    /// Report a pull beat to whoever owns the inward pull: the
+    /// fan summon when one is wired (Fan 2026-12-03: the pull
+    /// summons the fan, not the dock), else the dock-open pull.
+    /// The phases map one-to-one; the fan also gets the drag's
+    /// translation (its slide runs on the vertical component)
+    /// and, at the end, its velocity (the release's flick).
+    private func reportPull(_ phase: LCHandlePullPhase, inward: CGFloat, translation: CGPoint, velocity: CGPoint = .zero) {
+        if let onFanSummon {
+            let fanPhase: LCQuickSwitchPhase
+            switch phase {
+            case .began: fanPhase = .began
+            case .changed: fanPhase = .changed
+            case .ended: fanPhase = .ended
+            case .cancelled: fanPhase = .cancelled
+            }
+            onFanSummon(fanPhase, translation, velocity)
+        } else {
+            onPullOpen?(phase, inward)
+        }
+    }
+
     /// The pan (Ann 2026-11-25, later; arbitration
     /// 2026-11-30): a move drag follows the finger in
     /// every direction, inside the same vertical bounds
@@ -2836,12 +2953,12 @@ private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate 
                 // quick bar stole it before it could lock.
                 if inward > 0 {
                     pullPeekSent = true
-                    onPullOpen?(.changed, inward)
+                    reportPull(.changed, inward: inward, translation: translation)
                 }
                 if inward >= 6, inward > vertical {
                     dragMode = 3
                     pullPeekSent = false
-                    onPullOpen?(.began, inward)
+                    reportPull(.began, inward: inward, translation: translation)
                 } else if pullPeekSent, inward >= 24 {
                     // Halfway in with the stage answering,
                     // the drag is a pull whatever its arc:
@@ -2850,12 +2967,12 @@ private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate 
                     // below this same depth — see mode 3).
                     dragMode = 3
                     pullPeekSent = false
-                    onPullOpen?(.began, inward)
+                    reportPull(.began, inward: inward, translation: translation)
                 } else if !pullPeekSent, vertical >= 8, vertical > inward * 1.2 {
                     beginMoveDrag()
                 } else if pullPeekSent, vertical > 38, vertical > inward * 1.4 {
                     pullPeekSent = false
-                    onPullOpen?(.cancelled, inward)
+                    reportPull(.cancelled, inward: inward, translation: translation)
                     beginMoveDrag()
                 } else if inward <= -8, abs(translation.x) > vertical {
                     beginMoveDrag()
@@ -2872,18 +2989,23 @@ private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate 
                 // does not jump. Deeper in, the pull is
                 // committed to opening.
                 if inward < 24, vertical > 38, vertical > inward * 1.4 {
-                    onPullOpen?(.cancelled, inward)
+                    reportPull(.cancelled, inward: inward, translation: translation)
                     dragBase = translation
                     dragStartCenter = center
                     beginMoveDrag()
                 } else {
-                    onPullOpen?(.changed, inward)
-                    if inward >= pullOpenTravel {
+                    reportPull(.changed, inward: inward, translation: translation)
+                    // Fan: the pull stays a pull until the finger
+                    // lifts — the fan's slide runs on the whole
+                    // drag, so reaching the dock-open travel must
+                    // NOT spend it (mode 4). Without a fan wired,
+                    // the old dock-open commit stands.
+                    if onFanSummon == nil, inward >= pullOpenTravel {
                         // Opened: the rest of this drag is
                         // spent (mode 4) — it neither moves
                         // the handle nor selects anything.
                         dragMode = 4
-                        onPullOpen?(.ended, inward)
+                        reportPull(.ended, inward: inward, translation: translation)
                     }
                 }
             }
@@ -2904,16 +3026,24 @@ private final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate 
             }
         case .ended, .cancelled, .failed:
             if dragMode == 3 {
-                // Released short of the full travel: the
-                // peek retracts, nothing opens.
-                onPullOpen?(.cancelled, inward)
+                // Fan: the release is the fan's commit-or-settle
+                // (with the finger's velocity for its flick); the
+                // dock-open pull only ever cancelled here.
+                if onFanSummon != nil {
+                    let fanPhase: LCQuickSwitchPhase = gesture.state == .ended ? .ended : .cancelled
+                    onFanSummon?(fanPhase, translation, gesture.velocity(in: superview))
+                } else {
+                    // Released short of the full travel: the
+                    // peek retracts, nothing opens.
+                    onPullOpen?(.cancelled, inward)
+                }
             } else if dragMode == 2 {
                 snapToNearestEdge(gesture)
             } else if pullPeekSent {
                 // The drag died still undecided, leaning
                 // inward: the peek goes back.
                 pullPeekSent = false
-                onPullOpen?(.cancelled, inward)
+                reportPull(.cancelled, inward: inward, translation: translation)
             }
             restartIdleTimer()
         default:

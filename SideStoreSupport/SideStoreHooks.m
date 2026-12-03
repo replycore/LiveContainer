@@ -84,10 +84,10 @@ NSURL* SideStoreSource_hook_altStoreSourceURL(id self, SEL cmd) {
     static NSURL* sourceURL = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        // Ann's fork: the bundled SideStore's built-in source is her
-        // own combined-build feed (vaeann/LiveContainer, release 1.0),
-        // so its update button installs her builds, not upstream's.
-        sourceURL = [NSURL URLWithString:@"https://github.com/vaeann/LiveContainer/releases/download/1.0/apps_ss_lc.json"];
+        // This fork: the bundled SideStore's built-in source is our
+        // own combined-build feed (replycore/LiveContainer, release 1.0),
+        // so its update button installs our builds, not vaeann's.
+        sourceURL = [NSURL URLWithString:@"https://github.com/replycore/LiveContainer/releases/download/1.0/apps_ss_lc.json"];
     });
     return sourceURL;
 }
@@ -305,6 +305,13 @@ void installSideStoreHooks(void) {
 
 }
 #pragma clang diagnostic pop
+
+void ensureSideStoreHooksInstalled(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        installSideStoreHooks();
+    });
+}
 
 void installSideStoreNotificationHooks(void) {
     swizzle(UNUserNotificationCenter.class,

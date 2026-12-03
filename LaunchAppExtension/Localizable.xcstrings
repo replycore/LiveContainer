@@ -1,0 +1,210 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Failed to find AppInfo!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to find AppInfo!"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到 AppInfo！"
+          }
+        }
+      }
+    },
+    "Failed to load AppInfo!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to load AppInfo!"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加载 AppInfo 失败！"
+          }
+        }
+      }
+    },
+    "Failed to start extension %@. To use the Launch App shortcut, reinstall LiveContainer with LaunchAppExtension and ShareExtension installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use Impactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to start extension %@. To use the Launch App shortcut, reinstall LiveContainer with LaunchAppExtension and ShareExtension installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use Impactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动扩展失败 %@。要使用「启动应用」快捷指令，请重新安装 LiveContainer，并确保装有 LaunchAppExtension 和 ShareExtension。如果使用 SideStore 安装，请选择 \"Keep App Extensions (Use Main Profile)\"。如果使用 Impactor，请选择 \"Only Register Main Bundle\"。如果使用其他侧载工具，请选择保留全部扩展，即不要移除任何扩展。"
+          }
+        }
+      }
+    },
+    "Launch App": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch App"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动应用"
+          }
+        }
+      }
+    },
+    "Launch URL": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动链接"
+          }
+        }
+      }
+    },
+    "No bundle-name parameter found.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No bundle-name parameter found."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到 bundle-name 参数。"
+          }
+        }
+      }
+    },
+    "Not a livecontainer URL!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not a livecontainer URL!"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不是 LiveContainer 的链接！"
+          }
+        }
+      }
+    },
+    "Not a livecontainer launch URL!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not a livecontainer launch URL!"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不是 LiveContainer 的启动链接！"
+          }
+        }
+      }
+    },
+    "This action directly launches an app in normal mode in LiveContainer. To get the launch URL, open LiveContainer, hold the app, tap \"Add to Home Screen\" -> \"Copy Launch URL\"": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This action directly launches an app in normal mode in LiveContainer. To get the launch URL, open LiveContainer, hold the app, tap \"Add to Home Screen\" -> \"Copy Launch URL\""
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接以正常模式在 LiveContainer 中启动应用。获取启动链接的方法：打开 LiveContainer，长按应用，点「添加到主屏幕」->「复制启动链接」"
+          }
+        }
+      }
+    },
+    "URLComponents failed to initialize.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URLComponents failed to initialize."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URLComponents 初始化失败。"
+          }
+        }
+      }
+    },
+    "lcSharedDefaults failed to initialize, because no app group was found. Did you sign LiveContainer correctly?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lcSharedDefaults failed to initialize, because no app group was found. Did you sign LiveContainer correctly?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lcSharedDefaults 初始化失败：找不到 App Group。你是否正确签名了 LiveContainer？"
+          }
+        }
+      }
+    },
+    "unable to construct new url": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unable to construct new url"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法构造新的链接。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

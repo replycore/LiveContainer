@@ -16,10 +16,19 @@ __attribute__((swift_attr("@Sendable")))
 - (void)finishedLaunching;
 - (void)addNotificationRequest:(UNNotificationRequest*)request;
 - (void)removePendingNotificationRequestsWithIdentifiers:(NSArray<NSString*>*)identifiers;
+// Cellular renewal workflow forwarding: the guest reports the Step fields
+// (or the Bool result) of one workflow intent call back to the host.
+// error is nil on success; on failure the scalar fields are meaningless.
+- (void)finishCellularWorkflowWithContinuation:(NSString*)continuation cellularEnabled:(BOOL)cellularEnabled finished:(BOOL)finished boolValue:(BOOL)boolValue error:(NSString*)error;
 @end
 
 @protocol RefreshClient
 - (void)refreshAllAppsWithIdentifier:(NSString*)identifier mangledTypeName:(NSString *)mangledTypeName;
+// Cellular renewal workflow forwarding: run one of SideStore's workflow
+// intents in the guest. continuation is the session ticket (empty string
+// for the parameterless intents); nonce identifies this call so the guest
+// can echo it in the result note it leaves in the shared container.
+- (void)runCellularWorkflowIntentWithIdentifier:(NSString*)identifier mangledTypeName:(NSString *)mangledTypeName continuation:(NSString*)continuation nonce:(NSString*)nonce;
 @end
 
 @interface LiveProcessSideStoreHandler : NSObject
@@ -34,6 +43,14 @@ NSData* bookmarkForURL(NSURL* url);
 
 void installSideStoreHooks(void);
 void installSideStoreNotificationHooks(void);
+
+// Idempotent installers. Swizzles must be installed exactly once per
+// process (installing twice would swap the implementations back), so
+// every entry point — SideStoreClient's +load and LCBootstrap's
+// guest-launch path — funnels through these dispatch_once-guarded
+// wrappers and extra calls are no-ops.
+void ensureSideStoreHooksInstalled(void);
+void ensureSideStoreLiveProcessClientSetup(void);
 
 @interface SideStoreClient : NSObject<RefreshClient>
 @property (class, readonly) SideStoreClient* shared;

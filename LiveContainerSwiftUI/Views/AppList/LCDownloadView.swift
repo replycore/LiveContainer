@@ -543,6 +543,12 @@ func lcConfirmCancelDownload(_ action: @escaping () -> Void) {
 // fully usable while a download runs.
 struct DownloadCapsule : View {
     @ObservedObject var helper : DownloadHelper
+    /// Collapses the expanded card back to the circle (set by
+    /// the modifier; nil when the capsule is not expandable).
+    /// Attached to the icon + text areas only, which are
+    /// siblings of the pause / close buttons — so tapping a
+    /// button never also collapses the card.
+    var onBodyTap: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 10) {
             Group {
@@ -560,6 +566,7 @@ struct DownloadCapsule : View {
             }
             .frame(width: 34, height: 34)
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            .onTapGesture { onBodyTap?() }
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -598,6 +605,7 @@ struct DownloadCapsule : View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .onTapGesture { onBodyTap?() }
 
             if helper.isDownloading {
                 // Pause / resume (Ann 2026-11-24): pauses the
@@ -844,26 +852,180 @@ struct CompletionCapsule: View {
     }
 }
 
+/// Circular floating download/install indicator (Ann
+/// 2026-12-04): replaces the bottom full-width banner
+/// (DownloadCapsule) as the always-visible form. One number in
+/// the centre — the current phase's percentage: download %
+/// while downloading, install % while installing. Tap expands
+/// to the full banner card (DownloadCapsule, via the
+/// modifier); drag moves it; dropping it near a screen edge
+/// snaps it to a compact %–only form on that edge. The look
+/// reuses the capsule's material card (regularMaterial,
+/// separator stroke, black 0.22 shadow), so it reads as the
+/// same control, not a new one.
+struct DownloadProgressCircle: View {
+    @ObservedObject var helper: DownloadHelper
+    /// True while snapped to a screen edge: compact form — %
+    /// only, no icon or paused badge.
+    var isSnapped: Bool = false
+
+    /// Diameter: 68 free-floating, 44 edge-snapped.
+    var diameter: CGFloat { isSnapped ? 44 : 68 }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(.regularMaterial)
+                .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
+            Circle()
+                .strokeBorder(Color(UIColor.separator), lineWidth: 0.5)
+            // Progress ring around the number.
+            if hasKnownProgress {
+                Circle()
+                    .stroke(Color(UIColor.tertiarySystemFill), lineWidth: ringWidth)
+                    .padding(ringInset)
+                Circle()
+                    .trim(from: 0, to: CGFloat(currentProgress))
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: ringWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(ringInset)
+            }
+            if hasKnownProgress {
+                Text("\(Int(currentProgress * 100))%")
+                    .font(.system(size: isSnapped ? 12 : 16, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
+            } else {
+                // Downloading with an unknown total (the old
+                // banner's indeterminate bar): there is no %
+                // to show yet.
+                Image(systemName: "arrow.down")
+                    .font(.system(size: isSnapped ? 12 : 16, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            // App icon badge, free-floating only: the
+            // edge-snapped form shows % only.
+            if !isSnapped, let iconURL = helper.downloadIconURL {
+                SourceIconView(url: iconURL)
+                    .frame(width: 24, height: 24)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(UIColor.separator), lineWidth: 0.5))
+                    .offset(x: diameter / 2 - 8, y: diameter / 2 - 8)
+            }
+            // Paused badge, free-floating only.
+            if !isSnapped, helper.isPaused {
+                Image(systemName: "pause.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 18, height: 18)
+                    .background(Circle().fill(Color.orange))
+                    .offset(x: diameter / 2 - 6, y: -(diameter / 2 - 6))
+            }
+        }
+        .frame(width: diameter, height: diameter)
+    }
+
+    private var ringWidth: CGFloat { isSnapped ? 3 : 5 }
+    private var ringInset: CGFloat { isSnapped ? 2 : 3 }
+
+    /// Download % while downloading, install % while
+    /// installing — the single number the circle shows.
+    /// (The installer writes installProgressPercentage from
+    /// LCAppListView; downloadProgress comes from the
+    /// URLSession delegate in this file.)
+    private var currentProgress: Float {
+        if helper.isDownloading {
+            return min(max(helper.downloadProgress, 0), 1)
+        }
+        return min(max(helper.installProgressPercentage, 0), 1)
+    }
+
+    /// False while downloading with no known total: there is
+    /// no % yet (the expanded card shows the indeterminate
+    /// bar, as the old banner did).
+    private var hasKnownProgress: Bool {
+        if helper.isDownloading {
+            return helper.totalSize > 0
+        }
+        return true
+    }
+}
+
 public struct DownloadCapsuleModifier: ViewModifier {
     @ObservedObject var helper : DownloadHelper
     @ObservedObject var sharedModel: SharedModel
     @EnvironmentObject var sceneDelegate: SceneDelegate
     @State var show = false
 
+    /// Expanded (banner-card) state: the circle stays visible
+    /// and tapping it, the card body, or anywhere outside the
+    /// card collapses back to the circle. The card's X keeps
+    /// the old semantics — confirm, then cancel everything
+    /// (DownloadHelper.cancel) — it is NOT a collapse.
+    @State private var isExpanded = false
+    /// The circle's centre in the overlay's coordinates, plus
+    /// the in-flight drag offset. The dock's model
+    /// (MultitaskDockView): a base position and a transient
+    /// dragOffset, snapped to an edge on release.
+    @State private var circleCenter = CGPoint.zero
+    @State private var dragOffset = CGSize.zero
+    @State private var hasPlacedCircle = false
+    /// Persisted position, as fractions of the screen (so a
+    /// rotation keeps the circle in the same relative spot),
+    /// plus which edge it is snapped to ("" = free-floating).
+    /// -1 = never placed yet: the default spot is used.
+    @AppStorage("lc.downloadCircle.relX") private var storedRelX = -1.0
+    @AppStorage("lc.downloadCircle.relY") private var storedRelY = -1.0
+    @AppStorage("lc.downloadCircle.snappedEdge") private var storedSnappedEdge = ""
+
+    /// True while the circle is snapped to a screen edge.
+    private var isSnapped: Bool { !storedSnappedEdge.isEmpty }
+
     public func body(content: Content) -> some View {
         content
-            .overlay(alignment: .bottom) {
-                if show {
-                    Group {
-                        if let completion = helper.installCompletion, !helper.isInstallSessionActive {
-                            CompletionCapsule(helper: helper, completion: completion)
-                        } else {
-                            DownloadCapsule(helper: helper)
+            .overlay {
+                GeometryReader { geometry in
+                    ZStack {
+                        if show {
+                            if let completion = helper.installCompletion, !helper.isInstallSessionActive {
+                                // The success card is unchanged:
+                                // it still replaces the progress
+                                // UI in place, bottom-anchored,
+                                // and dismisses itself.
+                                bottomCard {
+                                    CompletionCapsule(helper: helper, completion: completion)
+                                }
+                            } else {
+                                if isExpanded {
+                                    // Clear full-screen catcher:
+                                    // any tap outside the card
+                                    // collapses back to the circle.
+                                    // It sits under the card, so
+                                    // the card's buttons still work.
+                                    Color.clear
+                                        .contentShape(Rectangle())
+                                        .onTapGesture { collapse() }
+                                    bottomCard {
+                                        DownloadCapsule(helper: helper, onBodyTap: collapse)
+                                    }
+                                }
+                                // The circle always rides on top.
+                                DownloadProgressCircle(helper: helper, isSnapped: isSnapped)
+                                    .position(circleCenterWithDrag)
+                                    .gesture(circleDragGesture(in: geometry.size))
+                                    .onTapGesture { toggleExpanded() }
+                                    .transition(.scale.combined(with: .opacity))
+                            }
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .offset(y: -capsuleBottomOffset)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .onAppear {
+                        placeCircleIfNeeded(in: geometry.size)
+                    }
+                    .onChange(of: geometry.size) { newSize in
+                        clampCircle(in: newSize)
+                    }
                 }
             }
             .onAppear {
@@ -880,6 +1042,12 @@ public struct DownloadCapsuleModifier: ViewModifier {
             }
             .onChange(of: helper.installCompletion) { completion in
                 refreshShow()
+                if completion != nil {
+                    // A result card replaces the progress UI; an
+                    // expanded card must not survive into the
+                    // next session.
+                    isExpanded = false
+                }
                 guard let completion else { return }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 // Non-persistent cards dismiss themselves after a
@@ -897,6 +1065,154 @@ public struct DownloadCapsuleModifier: ViewModifier {
             }
     }
 
+    /// The bottom-anchored card slot the old banner used: full
+    /// width, floating just above the tab bar. Used for the
+    /// expanded card and the success card alike.
+    @ViewBuilder
+    private func bottomCard<Card: View>(@ViewBuilder content: () -> Card) -> some View {
+        VStack {
+            Spacer()
+            content()
+                .padding(.horizontal, 12)
+                .padding(.bottom, capsuleBottomOffset)
+        }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func toggleExpanded() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.easeInOut(duration: 0.25)) {
+            isExpanded.toggle()
+        }
+    }
+
+    private func collapse() {
+        guard isExpanded else { return }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            isExpanded = false
+        }
+    }
+
+    // MARK: - Circle placement (drag / snap / persist)
+
+    /// The circle's live centre: base position plus the
+    /// in-flight drag offset (the dock's model).
+    private var circleCenterWithDrag: CGPoint {
+        CGPoint(x: circleCenter.x + dragOffset.width, y: circleCenter.y + dragOffset.height)
+    }
+
+    /// The dock's drag (MultitaskDockView): minimumDistance 8
+    /// so a tap still lands, the first 8pt subtracted so the
+    /// circle tracks the finger 1:1 once the drag engages,
+    /// and the same magnetic snap spring on release.
+    private func circleDragGesture(in size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                // A drag out of the edge-snapped form restores
+                // the full circle first (its centre stays, so
+                // no jump — a few points may sit past the edge
+                // until the finger moves it in); a drag while
+                // expanded collapses the card so the finger
+                // owns the circle.
+                if isSnapped {
+                    storedSnappedEdge = ""
+                }
+                if isExpanded {
+                    isExpanded = false
+                }
+                let translation = value.translation
+                let distance = hypot(translation.width, translation.height)
+                if distance > 8 {
+                    let scale = (distance - 8) / distance
+                    dragOffset = CGSize(width: translation.width * scale, height: translation.height * scale)
+                } else {
+                    dragOffset = .zero
+                }
+            }
+            .onEnded { _ in
+                let dropped = circleCenterWithDrag
+                dragOffset = .zero
+                let target = snapTarget(for: dropped, in: size)
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
+                    circleCenter = target.center
+                    storedSnappedEdge = target.edge
+                }
+                if !target.edge.isEmpty {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+                storedRelX = Double(target.center.x / size.width)
+                storedRelY = Double(target.center.y / size.height)
+            }
+    }
+
+    /// Drop within this distance of the left / right edge
+    /// snaps to that edge (compact %–only form).
+    private var snapThreshold: CGFloat { 72 }
+    /// Half the free-floating diameter, for clamping.
+    private var freeHalfDiameter: CGFloat { 34 }
+
+    private var safeAreaInsets: UIEdgeInsets {
+        sceneDelegate.window?.safeAreaInsets ?? .zero
+    }
+
+    /// The dock's snap math (MultitaskDockView): clamp the drop
+    /// vertically clear of the status bar / notch and the tab
+    /// bar, snap horizontally to the nearest edge when dropped
+    /// within the threshold, otherwise keep the drop spot.
+    private func snapTarget(for center: CGPoint, in size: CGSize) -> (center: CGPoint, edge: String) {
+        let clampedY = clampedCircleY(center.y, in: size)
+        if center.x < snapThreshold {
+            return (CGPoint(x: snappedCenterX(edge: "left", in: size), y: clampedY), "left")
+        }
+        if center.x > size.width - snapThreshold {
+            return (CGPoint(x: snappedCenterX(edge: "right", in: size), y: clampedY), "right")
+        }
+        let clampedX = max(freeHalfDiameter + 4, min(size.width - freeHalfDiameter - 4, center.x))
+        return (CGPoint(x: clampedX, y: clampedY), "")
+    }
+
+    /// Top: below the status bar / notch. Bottom: above the tab
+    /// bar (49) + bottom safe area (home indicator), so the
+    /// circle never covers a tab or the home indicator.
+    private func clampedCircleY(_ y: CGFloat, in size: CGSize) -> CGFloat {
+        let minY = safeAreaInsets.top + 44
+        let maxY = size.height - safeAreaInsets.bottom - 49 - 44
+        return max(minY, min(maxY, y))
+    }
+
+    /// Compact 44pt circle, 4pt in from the edge.
+    private func snappedCenterX(edge: String, in size: CGSize) -> CGFloat {
+        edge == "left" ? 26 : size.width - 26
+    }
+
+    /// First layout: restore the persisted spot, or the default
+    /// spot (bottom-right, just above the tab bar).
+    private func placeCircleIfNeeded(in size: CGSize) {
+        guard !hasPlacedCircle else { return }
+        hasPlacedCircle = true
+        if storedRelX >= 0, storedRelY >= 0 {
+            circleCenter = CGPoint(x: storedRelX * size.width, y: storedRelY * size.height)
+            clampCircle(in: size)
+        } else {
+            circleCenter = CGPoint(
+                x: size.width - 48,
+                y: size.height - safeAreaInsets.bottom - 49 - 48
+            )
+        }
+    }
+
+    /// Keep the circle on screen after a rotation / size change.
+    private func clampCircle(in size: CGSize) {
+        var center = circleCenter
+        if isSnapped {
+            center.x = snappedCenterX(edge: storedSnappedEdge, in: size)
+        } else {
+            center.x = max(freeHalfDiameter + 4, min(size.width - freeHalfDiameter - 4, center.x))
+        }
+        center.y = clampedCircleY(center.y, in: size)
+        circleCenter = center
+    }
+
     // The capsule lives for the whole install session — downloads
     // and the install phases in between — and then hands its
     // place to the success card when the session report sets one.
@@ -911,8 +1227,12 @@ public struct DownloadCapsuleModifier: ViewModifier {
     private func refreshShow() {
         let resultCard = helper.installCompletion != nil && !helper.isInstallSessionActive
         let progress = helper.isDownloading || helper.isInstallSessionActive
+        let newShow = resultCard || progress
         withAnimation(.easeInOut(duration: 0.25)) {
-            show = resultCard || progress
+            show = newShow
+            if !newShow {
+                isExpanded = false
+            }
         }
     }
 

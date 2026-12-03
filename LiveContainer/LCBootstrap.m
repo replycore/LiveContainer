@@ -710,9 +710,28 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     if(sideStoreExist) {
         if (!isLiveProcess && (isSideStore || ![guestAppInfo[@"dontInjectTweakLoader"] boolValue])) {
-            dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreSupport.framework/SideStoreSupport"].UTF8String, RTLD_LAZY);
+            void* sideStoreSupportHandle = dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreSupport.framework/SideStoreSupport"].UTF8String, RTLD_LAZY);
+            if (isSideStore && sideStoreSupportHandle) {
+                // 钩子改成进 SS 时当场装：主应用直接链接了
+                // SideStoreSupport，它的 +load 在进程启动时就跑了，那时
+                // isSideStore 还是 false，钩子被永久跳过，内置
+                // SideStore 找不到共享数据库。所以在这里、SS 宾客
+                // 真正启动的这一刻显式装一遍；安装函数带 dispatch_once
+                // 防重复，旧时机（dlopen 触发 +load 装好）下这里是空转。
+                void (*ensureHooks)(void) = (void (*)(void))dlsym(sideStoreSupportHandle, "ensureSideStoreHooksInstalled");
+                if (ensureHooks) ensureHooks();
+            }
         } else if (isLiveProcess && isSideStore) {
-            dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreSupport.framework/SideStoreSupport"].UTF8String, RTLD_LAZY);
+            void* sideStoreSupportHandle = dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreSupport.framework/SideStoreSupport"].UTF8String, RTLD_LAZY);
+            if (sideStoreSupportHandle) {
+                // 同上：钩子 + LiveProcess 客户端注册（通知钩子、XPC
+                // exportedObject）都在进 SS 的这一刻确保装好，幂等空转
+                // 兜住 +load 已经装过的情况。
+                void (*ensureHooks)(void) = (void (*)(void))dlsym(sideStoreSupportHandle, "ensureSideStoreHooksInstalled");
+                if (ensureHooks) ensureHooks();
+                void (*ensureClient)(void) = (void (*)(void))dlsym(sideStoreSupportHandle, "ensureSideStoreLiveProcessClientSetup");
+                if (ensureClient) ensureClient();
+            }
         }
     }
     

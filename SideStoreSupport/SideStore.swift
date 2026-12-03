@@ -9,6 +9,16 @@ import Foundation
 import AppIntents
 import UserNotifications
 
+/// 框架内抛给快捷指令的错误文案：按框架自带本地化目录取中文。
+/// 不用 Bundle.main——跑这段代码的宿主进程可能是主应用，也可能是扩展。
+func ssLocalizedError(_ key: String) -> String {
+    NSLocalizedString(key, bundle: Bundle(for: RefreshHandler.self), comment: "")
+}
+
+func ssLocalizedError(format key: String, _ args: CVarArg...) -> String {
+    String(format: NSLocalizedString(key, bundle: Bundle(for: RefreshHandler.self), comment: ""), arguments: args)
+}
+
 @available(iOS 17.0, *)
 func performIntentRefresh(identifier: String, mangledTypeName: String, intentProgress: Progress) async throws {
     intentProgress.totalUnitCount = 100
@@ -63,12 +73,35 @@ public struct RefreshAllAppsIntent: AppIntent, CustomIntentMigratedAppIntent, Pr
         try await performIntentRefresh(identifier: "RefreshAllIntent", mangledTypeName: "9SideStore20RefreshAllAppsIntentV", intentProgress: progress)
         return .result(dialog: "All apps have been refreshed.")
     }
-    
+
 }
 
+// MARK: - 蜂窝续签工作流代理口
+//
+// SS 侧四个真口在 SS 仓库实现（CellularRenewalWorkflowIntents.swift），
+// 二合一里快捷指令看不见它们，所以 LC 名下摆四个同名代理口转发：
+// 入场券（continuation）经 XPC 控制通道带进 guest，结果纸条由 guest
+// 侧经共享容器交接后、再经 XPC 回调带回（见 RefreshHandler 的
+// runCellularWorkflow 与 SideStoreClient 的 performCellularWorkflowForReal）。
+// 显示名、参数名与 SS 侧一字不差，已搭好的指令换到二合一继续可用。
+// 四个代理口与纸条实体的声明在主应用 target 的
+// LiveContainer/CellularWorkflowIntents.swift：实体必须由主应用
+// 二进制自己声明，主应用的 AppIntents 花名册才登记得到（326 教训，
+// 见该文件头）。本文件只留转发入口与 RefreshHandler。
+
+@available(iOS 17.0, *)
+public func performCellularWorkflowIntent(identifier: String, mangledTypeName: String, continuation: String) async throws -> CellularWorkflowForwardResult {
+    if UserDefaults.isSideStore() {
+        return try await SideStoreIntentCaller.shared.callCellularWorkflowIntent(identifier: identifier, mangledTypeName: mangledTypeName, continuation: continuation)
+    } else {
+        return try await RefreshHandler.shared.runCellularWorkflow(identifier: identifier, mangledName: mangledTypeName, continuation: continuation)
+    }
+}
 
 class RefreshHandler: NSObject, RefreshServer {
     var c: UnsafeContinuation<(), any Error>? = nil
+    var workflowContinuation: UnsafeContinuation<CellularWorkflowForwardResult, any Error>? = nil
+    var workflowNonce: String? = nil
     var launchContinuation: UnsafeContinuation<(), any Error>? = nil
     var progress: Progress? = nil
     var listener: NSXPCListener? = nil
@@ -80,12 +113,12 @@ class RefreshHandler: NSObject, RefreshServer {
     
     func startRefresh(identifier: String, mangledName: String) async throws {
         if sideStorePid <= 0 || getpgid(sideStorePid) <= 0, let c {
-            c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore quit unexpectedly"]))
+            c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore quit unexpectedly")]))
             self.c = nil
         }
         
         if c != nil {
-            throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Another refresh task is in progress."])
+            throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Another refresh task is in progress.")])
         }
         
         if listener == nil {
@@ -116,7 +149,7 @@ class RefreshHandler: NSObject, RefreshServer {
                   let liveProcessBundle = Bundle(url: liveProcessURL)
             else {
                 NSLog("Unable to locate LiveProcess bundle")
-                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unable to locate LiveProcess bundle. To use the Refresh All Apps shortcut, reinstall LiveContainer+SideStore with LiveProcess installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use PlumeImpactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension."])
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Unable to locate LiveProcess bundle. To use the Refresh All Apps shortcut, reinstall LiveContainer+SideStore with LiveProcess installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use PlumeImpactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension.")])
             }
             
             var ext : NSExtension?
@@ -124,7 +157,7 @@ class RefreshHandler: NSObject, RefreshServer {
                 ext = try NSExtension(identifier: liveProcessBundle.bundleIdentifier)
             } catch {
                 NSLog("Failed to start extension \(error)")
-                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to start extension \(error). To use the Refresh All Apps shortcut, reinstall LiveContainer+SideStore with LiveProcess installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use Impactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension."])
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError(format: "Failed to start extension %@. To use the Refresh All Apps shortcut, reinstall LiveContainer+SideStore with LiveProcess installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use Impactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension.", "\(error)")])
             }
             guard let ext else {
                 return
@@ -132,7 +165,7 @@ class RefreshHandler: NSObject, RefreshServer {
             self.ext = ext
             
             ext.setRequestInterruptionBlock { uuid in
-                self.c?.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore quit unexpectedly"]))
+                self.c?.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore quit unexpectedly")]))
                 self.c = nil
                 self.sideStorePid = 0
                 self.launchContinuation = nil
@@ -145,7 +178,7 @@ class RefreshHandler: NSObject, RefreshServer {
                 self.launchContinuation = c
                 DispatchQueue.main.asyncAfter(deadline: .now() + 300) {
                     if let c = self.launchContinuation {
-                        c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Built-in SideStore failed to start in reasonable time"]))
+                        c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore failed to start in reasonable time")]))
                         self.launchContinuation = nil
                         ext._kill(9)
                     }
@@ -160,6 +193,129 @@ class RefreshHandler: NSObject, RefreshServer {
         
     }
     
+    // MARK: 蜂窝续签工作流转发
+    //
+    // 与 startRefresh 平行的一条路：确保 guest 在运行后，经 XPC 把
+    // 入场券带给 guest 侧跑对应的真口，等 finishCellularWorkflow 回调
+    // 带回纸条字段。单次往返上限 120 秒（SS 侧「下一步」自己的轮询
+    // 上限是 25 秒，120 秒留足了 Link 执行与进程调度的余量，又远低于
+    // startRefresh 的 300 秒拉起上限）；超时以 code 2 报错，代理口
+    // 按各自语义兜底（下一步回旧纸条、结束回 false、检查回 false），
+    // 绝不把快捷指令挂死。迟到的回调仍会刷新纸条缓存。
+    func runCellularWorkflow(identifier: String, mangledName: String, continuation: String) async throws -> CellularWorkflowForwardResult {
+        if sideStorePid <= 0 || getpgid(sideStorePid) <= 0, let c = workflowContinuation {
+            c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore quit unexpectedly")]))
+            self.workflowContinuation = nil
+            self.workflowNonce = nil
+        }
+
+        if workflowContinuation != nil {
+            throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Another cellular workflow task is in progress.")])
+        }
+
+        if listener == nil {
+            guard let listener = startAnonymousListener(self) else {
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Failed to start XPC listener.")])
+            }
+            self.listener = listener
+        }
+        guard let listener = self.listener else {
+            throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Failed to start XPC listener.")])
+        }
+
+        // launch SideStore if it's not running (same shape as startRefresh)
+        if (sideStorePid <= 0 || getpgid(sideStorePid) <= 0) && launchContinuation == nil {
+            let lcHome = String(cString:getenv("LC_HOME_PATH"))
+            let sideStoreHomeURL = URL(fileURLWithPath: lcHome).appendingPathComponent("Documents/SideStore")
+            let bookmarkData = bookmarkForURL(sideStoreHomeURL)!
+
+            // start LiveProcess
+            let extensionItem = NSExtensionItem()
+            extensionItem.userInfo = [
+                "selected": "builtinSideStore",
+                "bookmarks": [bookmarkData],
+                "endpoint": listener.endpoint
+            ]
+
+            guard let liveProcessURL = UserDefaults.lcMainBundle().builtInPlugInsURL?.appendingPathComponent("LiveProcess.appex"),
+                  let liveProcessBundle = Bundle(url: liveProcessURL)
+            else {
+                NSLog("Unable to locate LiveProcess bundle")
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Unable to locate LiveProcess bundle. To use the Refresh All Apps shortcut, reinstall LiveContainer+SideStore with LiveProcess installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use PlumeImpactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension.")])
+            }
+
+            var ext : NSExtension?
+            do {
+                ext = try NSExtension(identifier: liveProcessBundle.bundleIdentifier)
+            } catch {
+                NSLog("Failed to start extension \(error)")
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError(format: "Failed to start extension %@. To use the Refresh All Apps shortcut, reinstall LiveContainer+SideStore with LiveProcess installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use Impactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension.", "\(error)")])
+            }
+            guard let ext else {
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Failed to start extension.")])
+            }
+            self.ext = ext
+
+            ext.setRequestInterruptionBlock { uuid in
+                self.c?.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore quit unexpectedly")]))
+                self.c = nil
+                self.workflowContinuation?.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore quit unexpectedly")]))
+                self.workflowContinuation = nil
+                self.workflowNonce = nil
+                self.sideStorePid = 0
+                self.launchContinuation = nil
+            }
+
+            let uuid = await ext.beginRequest(withInputItems: [extensionItem])
+            sideStorePid = ext.pid(forRequestIdentifier: uuid)
+
+            try await withUnsafeThrowingContinuation { c in
+                self.launchContinuation = c
+                DispatchQueue.main.asyncAfter(deadline: .now() + 300) {
+                    if let c = self.launchContinuation {
+                        c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore failed to start in reasonable time")]))
+                        self.launchContinuation = nil
+                        ext._kill(9)
+                    }
+                }
+            }
+        }
+
+        let nonce = UUID().uuidString
+        return try await withUnsafeThrowingContinuation { c in
+            self.workflowContinuation = c
+            self.workflowNonce = nonce
+            DispatchQueue.main.asyncAfter(deadline: .now() + 120) {
+                if self.workflowNonce == nonce, let c = self.workflowContinuation {
+                    c.resume(throwing: NSError(domain: "SideStore", code: 2, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Cellular workflow intent timed out")]))
+                    self.workflowContinuation = nil
+                    self.workflowNonce = nil
+                }
+            }
+            self.client?.runCellularWorkflowIntent(withIdentifier: identifier, mangledTypeName: mangledName, continuation: continuation, nonce: nonce)
+        }
+    }
+
+    func finishCellularWorkflow(withContinuation continuation: String, cellularEnabled: Bool, finished: Bool, boolValue: Bool, error: String?) {
+        // 先更新纸条缓存：就算等待方已经超时离场，迟到的结果也能让
+        // 后续的 EntityQuery 与「下一步」超时兜底用上最新状态。
+        if #available(iOS 17.0, *), error == nil, !continuation.isEmpty {
+            storeCellularWorkflowStep(continuation: continuation, cellularEnabled: cellularEnabled, finished: finished)
+        }
+
+        guard let c = workflowContinuation else {
+            return
+        }
+        workflowContinuation = nil
+        workflowNonce = nil
+
+        if let error {
+            c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: error]))
+        } else {
+            c.resume(returning: CellularWorkflowForwardResult(continuation: continuation, cellularEnabled: cellularEnabled, finished: finished, boolValue: boolValue))
+        }
+    }
+
     func updateProgress(_ value: Double) {
         progress?.completedUnitCount = Int64(value*100)
     }

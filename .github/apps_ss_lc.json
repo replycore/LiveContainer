@@ -1,30 +1,30 @@
 {
   "name": "LiveContainer + SideStore",
   "identifier": "com.livecontainer.source",
-  "website": "https://github.com/vaeann/LiveContainer",
-  "subtitle": "vaeann 的二合一自更新源，只提供 LiveContainer + SideStore 的更新。",
-  "description": "这是 vaeann 的 LiveContainer + SideStore 二合一专用源，只提供这一个应用的更新。\n\n无需真正安装，就能在 LiveContainer 里运行 iOS 应用！",
+  "website": "https://github.com/replycore/LiveContainer",
+  "subtitle": "replycore 的二合一自更新源，只提供 LiveContainer + SideStore 的更新。",
+  "description": "这是 replycore 的 LiveContainer + SideStore 二合一专用源，只提供这一个应用的更新。\n\n无需真正安装，就能在 LiveContainer 里运行 iOS 应用！",
   "tintColor": "#0784FC",
-  "iconURL": "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/AppIcon1024.png",
-  "headerURL": "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/header.png",
+  "iconURL": "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/AppIcon1024.png",
+  "headerURL": "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/header.png",
   "apps": [
     {
       "beta": false,
       "name": "LiveContainer + SideStore",
       "bundleIdentifier": "com.kdt.livecontainer",
-      "developerName": "vaeann",
+      "developerName": "LiveContainer Team",
       "subtitle": "无需真正安装，就能在 LiveContainer 里运行 iOS 应用！",
       "version": "3.8.14.312",
       "versionDate": "2026-12-01T00:00:00Z",
       "versionDescription": "构建自提交 9efe863：当前已发布的二合一版本。",
-      "downloadURL": "https://github.com/vaeann/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa",
+      "downloadURL": "https://github.com/replycore/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa",
       "localizedDescription": "LiveContainer 与 SideStore 的二合一版本：无需真正安装，就能在 LiveContainer 里运行 iOS 应用。内置 SideStore，可直接续签和管理应用，支持蜂窝数据刷新。无需越狱，无需电脑。",
-      "iconURL": "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/AppIcon1024.png",
+      "iconURL": "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/AppIcon1024.png",
       "tintColor": "#0784FC",
       "screenshotURLs": [
-        "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/combo-1.jpg",
-        "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/combo-2.jpg",
-        "https://raw.githubusercontent.com/vaeann/LiveContainer/main/screenshots/combo-3.jpg"
+        "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/combo-1.jpg",
+        "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/combo-2.jpg",
+        "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/combo-3.jpg"
       ],
       "category": "utilities",
       "size": 0,
@@ -85,7 +85,7 @@
           "version": "3.8.14.312",
           "date": "2026-12-01T00:00:00Z",
           "localizedDescription": "构建自提交 9efe863：当前已发布的二合一版本。",
-          "downloadURL": "https://github.com/vaeann/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa",
+          "downloadURL": "https://github.com/replycore/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa",
           "size": 0
         }
       ],
@@ -97,20 +97,8 @@
               "version": "0.0.0",
               "date": "2026-01-01T00:00:00Z",
               "localizedDescription": "占位：nightly 频道由构建流程按当次构建填写。",
-              "downloadURL": "https://github.com/vaeann/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa",
+              "downloadURL": "https://github.com/replycore/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa",
               "size": 0
-            }
-          ]
-        },
-        {
-          "track": "stable",
-          "releases": [
-            {
-              "version": "3.8.14.319",
-              "date": "2026-12-01T15:03:26Z",
-              "localizedDescription": "构建自提交 [9672140](https://github.com/vaeann/LiveContainer/commit/9672140)：Trigger rebuild: embed the new SideStore build (aa1ef68a) in the combo",
-              "downloadURL": "https://github.com/vaeann/LiveContainer/releases/download/v3.8.14.319/LiveContainer+SideStore.ipa",
-              "size": 24608169
             }
           ]
         }

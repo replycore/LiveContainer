@@ -6,14 +6,9 @@ brew install ldid
 # move lc to working folder
 mv "$archive_path.xcarchive/Products/Applications" Payload
 
-# Fork version stamp (Ann 2026-11-30): four
-# segments — upstream's three, plus the workflow
-# run number alone as the fourth, so every
-# nightly is distinguishable and her own source
-# can spot a newer build. (The first cut packed
-# the build date in front of the number; she
-# found that too long and ordered it dropped.)
-# Stamped here, before both zips, so the
+# Version stamp: four segments — the base three, plus the workflow
+# run number alone as the fourth, so every nightly is
+# distinguishable. Stamped here, before both zips, so the
 # standalone and combined IPAs agree.
 FORK_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/LiveContainer.app/Info.plist).${GITHUB_RUN_NUMBER:-1}"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $FORK_VERSION" Payload/LiveContainer.app/Info.plist
@@ -54,7 +49,7 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 
 # download SideStore
 cd tmp
-wget https://github.com/vaeann/SideStore/releases/download/nightly/SideStore.ipa
+wget https://github.com/replycore/SideStore/releases/download/nightly/SideStore.ipa
 unzip SideStore.ipa
 cd ..
 
@@ -65,6 +60,15 @@ rm ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
 mv ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore.dylib ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
 ldid -S"" ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
 cp ./.github/sidelc/LCAppInfo.plist ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/
+
+# Strip the cellular-workflow intents from the bundled SideStore's
+# own AppIntents metadata BEFORE it is copied anywhere: the combined
+# app registers the same four intents through its host proxies, and
+# with both registrations present Shortcuts resolves to the
+# framework's copies, which are not performable until SideStore has
+# been opened once (LNPerformActionErrorCodeActionNotFound on a cold
+# run). See .github/strip_ss_workflow_intents.py for the full story.
+python3 ./.github/strip_ss_workflow_intents.py ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Metadata.appintents/extract.actionsdata
 
 # copy intents
 cp ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Intents.intentdefinition ./Payload/LiveContainer.app/
