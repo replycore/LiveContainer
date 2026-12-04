@@ -179,7 +179,7 @@ class RefreshHandler: NSObject, RefreshServer {
             
             try await withUnsafeThrowingContinuation { c in
                 self.launchContinuation = c
-                DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 300) {
                     if let c = self.launchContinuation {
                         c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore failed to start in reasonable time")]))
                         self.launchContinuation = nil
@@ -192,11 +192,12 @@ class RefreshHandler: NSObject, RefreshServer {
         
         // The guest normally finishes well inside Shortcuts' limit, but if
         // it never calls finish (crashed, or the intent hung), do not wait
-        // forever: throw a readable error instead. 60s leaves room for the
-        // guest's own ~55s return bound.
+        // forever: throw a readable error instead. 120s leaves ample room
+        // for the guest's own ~55s return bound plus XPC callback delay
+        // under background throttling.
         try await withUnsafeThrowingContinuation { c in
             self.c = c
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 120) {
                 if let c = self.c {
                     c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Timed out waiting for the built-in SideStore to finish refreshing.")]))
                     self.c = nil

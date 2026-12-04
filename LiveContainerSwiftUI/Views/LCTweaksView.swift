@@ -26,6 +26,19 @@ struct LCTweakItem : Hashable {
     // always false for files and .framework bundles.
     let isFolderAllSigned: Bool = false
 
+    // Explicit memberwise init: the synthesized one does not
+    // accept the newer isFolderAllSigned argument, so call
+    // sites passing it fail to compile without this.
+    init(fileUrl: URL, isFolder: Bool, isFramework: Bool, isTweak: Bool, isEnabled: Bool, isSigned: Bool, isFolderAllSigned: Bool = false) {
+        self.fileUrl = fileUrl
+        self.isFolder = isFolder
+        self.isFramework = isFramework
+        self.isTweak = isTweak
+        self.isEnabled = isEnabled
+        self.isSigned = isSigned
+        self.isFolderAllSigned = isFolderAllSigned
+    }
+
     var displayName: String {
         let name = fileUrl.lastPathComponent
         return isEnabled ? name : String(name.dropLast(LCTweakItem.disabledSuffix.count))
