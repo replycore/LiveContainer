@@ -37174,6 +37174,23 @@
           }
         }
       }
+    },
+    "Refresh All Apps" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh All Apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "续签全部应用"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

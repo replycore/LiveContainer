@@ -48,7 +48,8 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.25 from commit 7e8a8539, which carries the
+# currently 0.7.0.26 from commit 2942198e, which renames the
+# Refresh All Apps action to 续签全部应用 and carries the
 # refresh fixes for stale cross-process state in the Shortcuts
 # intent path). The nightly IPA is fetched fresh on every build;
 # this note only records which SideStore the release was built
@@ -81,6 +82,19 @@ cp ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/ViewApp.intentd
 cp -r ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Metadata.appintents ./Payload/LiveContainer.app/Metadata.appintents
 sed -i '' 's/9SideStore20RefreshAllAppsIntentV/16SideStoreSupport20RefreshAllAppsIntentV/g' ./Payload/LiveContainer.app/Metadata.appintents/extract.actionsdata
 sed -i '' 's/9SideStore26RefreshAllAppsWidgetIntentV/16SideStoreSupport26RefreshAllAppsWidgetIntentV/g' ./Payload/LiveContainer.app/Metadata.appintents/extract.actionsdata
+
+# Copy the intent strings tables into the app bundle so Shortcuts
+# resolves the action titles from the app bundle: the display lookup
+# does not read the framework bundles' tables, so without these the
+# actions fall back to their English titles even though the
+# translations exist in the frameworks. AppIntents.strings covers the
+# SideStore actions (incl. the renamed Refresh All Apps);
+# ViewApp.strings covers Select/View App.
+mkdir -p ./Payload/LiveContainer.app/zh-Hans.lproj ./Payload/LiveContainer.app/en.lproj ./Payload/LiveContainer.app/zh_CN.lproj
+cp ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/AppIntents.strings ./Payload/LiveContainer.app/zh-Hans.lproj/AppIntents.strings
+cp ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/en.lproj/AppIntents.strings ./Payload/LiveContainer.app/en.lproj/AppIntents.strings
+cp ./Payload/LiveContainer.app/Frameworks/LiveContainerSwiftUI.framework/zh-Hans.lproj/ViewApp.strings ./Payload/LiveContainer.app/zh-Hans.lproj/ViewApp.strings
+cp ./Payload/LiveContainer.app/Frameworks/LiveContainerSwiftUI.framework/zh_CN.lproj/ViewApp.strings ./Payload/LiveContainer.app/zh_CN.lproj/ViewApp.strings
 
 # AltWidgetExtension
 mv ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/PlugIns/AltWidgetExtension.appex ./Payload/LiveContainer.app/PlugIns/LiveWidgetExtension.appex

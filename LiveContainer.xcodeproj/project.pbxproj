@@ -811,6 +811,7 @@
 				it,
 				sk,
 				zh_CN,
+				"zh-Hans",
 				pt_BR,
 				ms,
 				sv,

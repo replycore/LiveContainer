@@ -188,6 +188,34 @@ struct SideStoreIntentCaller {
         return result
     }
 
+    // Resolve and perform a cellular workflow intent DIRECTLY from the
+    // Swift runtime, without the private Link runner (LNAppContext).
+    // The Link runner resolves actions from the intent registry, which is
+    // built from Metadata.appintents — and the packaging strip removes
+    // the four workflow actions from the SideStore frameworks' metadata
+    // (so Shortcuts resolves to the host proxies instead). On a cold
+    // guest launch the registry therefore has no entry for them and the
+    // Link runner fails with LNPerformActionErrorCodeActionNotFound; it
+    // only works right after the SideStore app has run in the foreground
+    // (in-process registration), which is why a reload made the shortcut
+    // succeed exactly once and the next run failed again. The workflow
+    // intents' perform() needs no IntentContext (it reads the continuation
+    // from the handoff ticket and writes the result note), so resolving
+    // the type straight from the runtime and calling perform() is
+    // sufficient — and repeatable, with no dependency on the registry.
+    // Unlike callCellularWorkflowIntent, this does NOT manage the handoff
+    // files; the caller (performCellularWorkflowForReal) already wrote the
+    // pending ticket with its own nonce and reads the result note itself.
+    func performCellularWorkflowIntentDirect(mangledTypeName: String) async throws {
+        let resolvedType = try resolveType(mangledTypeName)
+        guard let intentType = resolvedType as? any AppIntent.Type else {
+            throw SideStoreIntentError.typeIsNotAppIntent(mangledTypeName)
+        }
+
+        let intent = intentType.init()
+        let _ = try await intent.perform()
+    }
+
     // call this when no IntentContext exists (when sidestore is loaded in LiveProcess)
     func callRefreshIntent2(identifier: String, mangledTypeName: String, progressCallback: (Progress)->Void ) async throws {
         try await withUnsafeThrowingContinuation { (c: UnsafeContinuation<(), any Error>) in
@@ -213,18 +241,29 @@ struct SideStoreIntentCaller {
 @available(iOS 17.0, *)
 @objc extension SideStoreClient {
     // Guest side of the cellular workflow forwarding: stash the pending
-    // continuation for the intent about to run, trigger it through the
-    // private Link runner (which cannot carry parameters or results),
+    // continuation for the intent about to run, resolve the intent type
+    // directly from the Swift runtime and perform it (see
+    // performCellularWorkflowIntentDirect: the private Link runner cannot
+    // see the workflow intents because the packaging strip removes them
+    // from the frameworks' Metadata.appintents, so it fails with
+    // LNPerformActionErrorCodeActionNotFound on a cold guest launch),
     // then read the result note the intent left in the shared container
     // (same process, so containerURL resolves exactly like SideStore's
     // own altstoreSharedDirectory) and report the fields back over XPC.
+    // The Refresh All Apps path (performRefreshForReal) still uses the
+    // Link runner: that intent is a ProgressReportingIntent and needs
+    // the Link machinery for progress reporting, and it is NOT stripped
+    // from the metadata.
     @objc(performCellularWorkflowForRealWithIdentifier:mangledTypeName:continuation:nonce:server:)
     func performCellularWorkflowForReal(identifier: String, mangledTypeName: String, continuation: String, nonce: String, server: any RefreshServer) {
         Task {
             CellularWorkflowSharedFiles.writePending(continuation: continuation, nonce: nonce)
             CellularWorkflowSharedFiles.removeResultNote()
             do {
-                try await SideStoreIntentCaller.shared.callRefreshIntent2(identifier: identifier, mangledTypeName: mangledTypeName) { _ in }
+                // identifier is kept for the XPC interface; resolution is
+                // by mangled type name only.
+                _ = identifier
+                try await SideStoreIntentCaller.shared.performCellularWorkflowIntentDirect(mangledTypeName: mangledTypeName)
             } catch {
                 server.finishCellularWorkflow(withContinuation: continuation, cellularEnabled: true, finished: false, boolValue: false, error: error.localizedDescription)
                 return
