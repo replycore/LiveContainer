@@ -2,7 +2,7 @@
 //  CellularWorkflowIntents.swift
 //  LiveContainer
 //
-//  蜂窝续签工作流的 LC 侧「露面层」：纸条实体 + 四个代理口。
+//  蜂窝续签工作流的 LC 侧「露面层」：纸条实体 + 三个代理口。
 //
 //  为什么这份声明必须住在主应用 target（2026-12-03 搬家）：它们原
 //  先住在 SideStoreSupport 框架里，326 包实测——框架自己的
@@ -90,46 +90,12 @@ struct LCCellularRenewalWorkflowStepQuery: EntityQuery
     }
 }
 
-// MARK: - 四个代理口（转发到 guest 侧的 SS 真口）
+// MARK: - 三个代理口（转发到 guest 侧的 SS 真口）
 
 /// 转发超时在 RefreshHandler 里以 domain "SideStore" / code 2 报错。
 private func isCellularWorkflowTimeout(_ error: Error) -> Bool {
     let nsError = error as NSError
     return nsError.domain == "SideStore" && nsError.code == 2
-}
-
-@available(iOS 17.0, *)
-struct RequiresCellularRenewalWorkflowIntent: AppIntent
-{
-    static var title: LocalizedStringResource = "Check Renewal Network"
-    static var description = IntentDescription("Check whether cellular renewal is needed: returns true when cellular renewal is enabled and there is currently no Wi-Fi.")
-    static var openAppWhenRun = false
-
-    func perform() async throws -> some IntentResult & ReturnsValue<Bool>
-    {
-        do {
-            let result = try await performCellularWorkflowIntent(identifier: "RequiresCellularRenewalWorkflowIntent", mangledTypeName: "9SideStore37RequiresCellularRenewalWorkflowIntentV", continuation: "")
-            return .result(value: result.boolValue)
-        } catch {
-            if isCellularWorkflowTimeout(error) {
-                // 超时先重试一次：冷启动拉起 guest 可能只是慢。
-                // 再超时回「真」往蜂窝方向失败，至少让指令去试 Begin；
-                // 回「假」会走 Wi-Fi 分支，那条分支没有工作流会话，
-                // 管线开关回退到打开链接，锁屏下打不开，必报 InvalidVPN。
-                do {
-                    let retry = try await performCellularWorkflowIntent(identifier: "RequiresCellularRenewalWorkflowIntent", mangledTypeName: "9SideStore37RequiresCellularRenewalWorkflowIntentV", continuation: "")
-                    return .result(value: retry.boolValue)
-                } catch {
-                    if isCellularWorkflowTimeout(error) {
-                        NSLog("[CellularWorkflow] Requires forwarding timed out twice, failing toward cellular (true)")
-                        return .result(value: true)
-                    }
-                    throw error
-                }
-            }
-            throw error
-        }
-    }
 }
 
 @available(iOS 17.0, *)

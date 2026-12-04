@@ -519,7 +519,7 @@ final class LCDockQuickSwitchView: UIView {
                 arcCenter: pivot, radius: arcR,
                 startAngle: a0, endAngle: a1,
                 clockwise: true).cgPath
-            segment.strokeColor = UIColor.white.withAlphaComponent(
+            segment.strokeColor = UIColor.label.withAlphaComponent(
                 Self.arcMinAlpha + (Self.arcMaxAlpha - Self.arcMinAlpha) * m).cgColor
             segment.lineWidth = Self.arcMinWidth + (Self.arcMaxWidth - Self.arcMinWidth) * m
         }

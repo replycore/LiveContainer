@@ -37005,40 +37005,6 @@
         }
       }
     },
-    "Check Renewal Network" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check Renewal Network"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "检查续签网络"
-          }
-        }
-      }
-    },
-    "Check whether cellular renewal is needed: returns true when cellular renewal is enabled and there is currently no Wi-Fi." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check whether cellular renewal is needed: returns true when cellular renewal is enabled and there is currently no Wi-Fi."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "检查当前是否需要走蜂窝续签：蜂窝续签已启用且当前没有 Wi-Fi 时返回真。"
-          }
-        }
-      }
-    },
     "Begin Cellular Renewal" : {
       "extractionState" : "manual",
       "localizations" : {

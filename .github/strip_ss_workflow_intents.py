@@ -2,7 +2,7 @@
 """Strip the cellular-workflow intents from the bundled SideStore's
 AppIntents metadata during combined-build assembly.
 
-Why: the combined app registers the four cellular-workflow intents
+Why: the combined app registers the three cellular-workflow intents
 twice -- the LiveContainer app itself declares proxy intents (module
 LiveContainer, in the app-root Metadata.appintents), and the embedded
 SideStoreApp.framework carries SideStore's own registrations of the
@@ -38,7 +38,6 @@ import json
 import sys
 
 WORKFLOW_ACTIONS = [
-    "RequiresCellularRenewalWorkflowIntent",
     "BeginCellularRenewalWorkflowIntent",
     "ContinueCellularRenewalWorkflowIntent",
     "FinishCellularRenewalWorkflowIntent",
