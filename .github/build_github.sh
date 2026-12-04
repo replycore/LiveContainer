@@ -47,7 +47,12 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:Key string LCOpenSideStore" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
-# download SideStore
+# download SideStore (nightly build of the replycore fork,
+# currently 0.7.0.25 from commit 7e8a8539, which carries the
+# refresh fixes for stale cross-process state in the Shortcuts
+# intent path). The nightly IPA is fetched fresh on every build;
+# this note only records which SideStore the release was built
+# against.
 cd tmp
 wget https://github.com/replycore/SideStore/releases/download/nightly/SideStore.ipa
 unzip SideStore.ipa
