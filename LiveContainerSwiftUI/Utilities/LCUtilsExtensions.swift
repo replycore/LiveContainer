@@ -10,27 +10,49 @@ import LocalAuthentication
 extension LCUtils {
     public static let appGroupUserDefault = UserDefaults.init(suiteName: LCSharedUtils.appGroupID()) ?? UserDefaults.standard
     
-    public static func signTweaks(tweakFolderUrl: URL, force : Bool = false, progressHandler : ((Progress) -> Void)? = nil) async throws {
+    // What signTweaks actually did. Callers that only care about
+    // success/failure can ignore the result (@discardableResult);
+    // callers that record "signed" state must use it, because
+    // signTweaks returns without signing (and without throwing)
+    // when there is no certificate password or nothing to sign —
+    // treating that silent return as "signed" leaves the file
+    // unsigned forever.
+    public enum SignTweaksOutcome {
+        case signed(count: Int)
+        case alreadySigned
+        case noFiles
+        case skippedNoCertificate
+        case skippedFolderMissing
+
+        public var didSign: Bool {
+            if case .signed = self { return true }
+            return false
+        }
+    }
+
+    @discardableResult
+    public static func signTweaks(tweakFolderUrl: URL, force : Bool = false, progressHandler : ((Progress) -> Void)? = nil) async throws -> SignTweaksOutcome {
         guard LCSharedUtils.certificatePassword() != nil else {
-            return
+            return .skippedNoCertificate
         }
         let fm = FileManager.default
         // a disabled folder is renamed to .disabled; skip it, it gets signed again once re-enabled
         if !fm.fileExists(atPath: tweakFolderUrl.path) {
             let disabledUrl = tweakFolderUrl.deletingLastPathComponent().appendingPathComponent(tweakFolderUrl.lastPathComponent + ".disabled")
             if fm.fileExists(atPath: disabledUrl.path) {
-                return
+                return .skippedFolderMissing
             }
         }
         var isFolder :ObjCBool = false
         if(fm.fileExists(atPath: tweakFolderUrl.path, isDirectory: &isFolder) && !isFolder.boolValue) {
-            return
+            return .skippedFolderMissing
         }
         
         // check if re-sign is needed
         // if signature is invalid, we need to re-sign. dylib and framework's main binary are supported
         let fileURLs = try fm.contentsOfDirectory(at: tweakFolderUrl, includingPropertiesForKeys: nil)
 
+        var signableFiles: [URL] = []
         var filesToSign: [URL] = []
         
         for fileURL in fileURLs {
@@ -54,6 +76,7 @@ extension LCUtils {
                 continue
             }
 
+            signableFiles.append(fileURL)
             if !force, checkCodeSignature((fileURL.path as NSString).utf8String) {
                 continue;
             }
@@ -61,8 +84,11 @@ extension LCUtils {
             filesToSign.append(fileURL)
         }
         
+        if signableFiles.isEmpty {
+            return .noFiles
+        }
         if filesToSign.isEmpty {
-            return
+            return .alreadySigned
         }
         
         for fileURL in filesToSign {
@@ -86,6 +112,7 @@ extension LCUtils {
                 progressHandler?(progress)
             }
         })
+        return .signed(count: filesToSign.count)
     }
         
     private static func authenticateUser(completion: @escaping (Bool, Error?) -> Void) {

@@ -15,6 +15,10 @@ struct LCTweakItem : Hashable {
     let isFramework: Bool
     let isTweak: Bool
     let isEnabled: Bool
+    // Whether the file is currently validly signed on disk.
+    // Read from the real code signature (checkCodeSignature),
+    // never from a stored flag, so the mark cannot lie.
+    let isSigned: Bool
 
     var displayName: String {
         let name = fileUrl.lastPathComponent
@@ -22,6 +26,21 @@ struct LCTweakItem : Hashable {
     }
 
     static let disabledSuffix = ".disabled"
+
+    // True when the plugin's executable carries a valid code
+    // signature right now. Only .dylib files and .framework
+    // bundles are signable; anything else is never marked.
+    static func isExecutableSigned(fileUrl: URL, isFramework: Bool, isTweak: Bool) -> Bool {
+        guard isFramework || isTweak else { return false }
+        let executableURL: URL
+        if isFramework {
+            guard let bundle = Bundle(url: fileUrl), let exec = bundle.executableURL else { return false }
+            executableURL = exec
+        } else {
+            executableURL = fileUrl
+        }
+        return checkCodeSignature((executableURL.path as NSString).utf8String)
+    }
 }
 
 struct LCTweakFolderView : View {
@@ -40,6 +59,11 @@ struct LCTweakFolderView : View {
     @State private var choosingTweak = false
     
     @State private var isTweakSigning = false
+
+    // Transient feedback shown right after tapping Sign.
+    // Auto-dismisses; tap to dismiss early.
+    @State private var signFeedback: String?
+    @State private var signFeedbackIsGood = true
     
     init(baseUrl: URL, isRoot: Bool = false) {
         _baseUrl = State(initialValue: baseUrl)
@@ -56,7 +80,8 @@ struct LCTweakFolderView : View {
                 let baseName = isEnabled ? fileName : String(fileName.dropLast(LCTweakItem.disabledSuffix.count))
                 let isFramework = isFolder.boolValue && baseName.hasSuffix(".framework")
                 let isTweak = !isFolder.boolValue && baseName.hasSuffix(".dylib")
-                tmpTweakItems.append(LCTweakItem(fileUrl: fileUrl, isFolder: isFolder.boolValue, isFramework: isFramework, isTweak: isTweak, isEnabled: isEnabled))
+                let isSigned = LCTweakItem.isExecutableSigned(fileUrl: fileUrl, isFramework: isFramework, isTweak: isTweak)
+                tmpTweakItems.append(LCTweakItem(fileUrl: fileUrl, isFolder: isFolder.boolValue, isFramework: isFramework, isTweak: isTweak, isEnabled: isEnabled, isSigned: isSigned))
             }
             _tweakItems = State(initialValue: tmpTweakItems)
         } catch {
@@ -102,6 +127,16 @@ struct LCTweakFolderView : View {
                             }
                         }
                         .opacity(tweakItem.isEnabled ? 1 : 0.4)
+                        // Signed mark: only for signable plugins whose
+                        // code signature is currently valid on disk.
+                        if (tweakItem.isTweak || tweakItem.isFramework) && tweakItem.isSigned {
+                            HStack(spacing: 2) {
+                                Image(systemName: "checkmark.seal.fill")
+                                Text("lc.tweakView.signed".loc)
+                            }
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(.green)
+                        }
                         if tweakItem.displayName != "TweakLoader.dylib" {
                             Toggle("", isOn: Binding(
                                 get: { tweakItem.isEnabled },
@@ -136,6 +171,30 @@ struct LCTweakFolderView : View {
                     Text("lc.tweakView.appFolderDesc".loc)
                         .foregroundStyle(.gray)
                         .font(.system(size: 12))
+                }
+            }
+        }
+        // Feedback toast after tapping Sign: a capsule pinned to
+        // the top, green on success, orange when nothing was signed.
+        // Auto-dismisses after 3 s; tap to dismiss early.
+        .overlay(alignment: .top) {
+            if let feedback = signFeedback {
+                HStack(spacing: 6) {
+                    Image(systemName: signFeedbackIsGood ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    Text(feedback)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2)
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(signFeedbackIsGood ? Color.green : Color.orange, in: Capsule())
+                .shadow(radius: 4)
+                .padding(.top, 8)
+                .padding(.horizontal, 16)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .onTapGesture {
+                    withAnimation { signFeedback = nil }
                 }
             }
         }
@@ -236,7 +295,7 @@ struct LCTweakFolderView : View {
         guard let index = tweakItems.firstIndex(of: tweakItem) else {
             return
         }
-        tweakItems[index] = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: enabled)
+        tweakItems[index] = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: enabled, isSigned: tweakItem.isSigned)
     }
 
     func deleteTweakItem(indexSet: IndexSet) {
@@ -313,7 +372,7 @@ struct LCTweakFolderView : View {
             return
         }
         tweakItems.remove(at: indexToRename)
-        let newTweakItem = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: tweakItem.isEnabled)
+        let newTweakItem = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: tweakItem.isEnabled, isSigned: tweakItem.isSigned)
         tweakItems.insert(newTweakItem, at: indexToRename)
 
         if isRoot {
@@ -333,14 +392,51 @@ struct LCTweakFolderView : View {
                 isTweakSigning = false
             }
             
-            try await LCUtils.signTweaks(tweakFolderUrl: self.baseUrl, force: true) { p in
+            let outcome = try await LCUtils.signTweaks(tweakFolderUrl: self.baseUrl, force: true) { p in
                 isTweakSigning = true
+            }
+            // Re-read the real signatures so the rows show the new state.
+            refreshSignedStates()
+            switch outcome {
+            case .signed(let count):
+                showSignFeedback("lc.tweakView.signDone %@".localizeWithFormat("\(count)"), isGood: true)
+            case .alreadySigned:
+                showSignFeedback("lc.tweakView.signAlreadySigned".loc, isGood: true)
+            case .noFiles:
+                showSignFeedback("lc.tweakView.signNoFiles".loc, isGood: false)
+            case .skippedNoCertificate:
+                showSignFeedback("lc.tweakView.signNoCertificate".loc, isGood: false)
+            case .skippedFolderMissing:
+                showSignFeedback("lc.tweakView.signFolderMissing".loc, isGood: false)
             }
 
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true
             return
+        }
+    }
+
+    // Re-check every row's code signature on disk. This is what
+    // the signed marks show, so a mark is only ever set when the
+    // file is actually validly signed.
+    func refreshSignedStates() {
+        tweakItems = tweakItems.map { item in
+            LCTweakItem(fileUrl: item.fileUrl, isFolder: item.isFolder, isFramework: item.isFramework, isTweak: item.isTweak, isEnabled: item.isEnabled, isSigned: LCTweakItem.isExecutableSigned(fileUrl: item.fileUrl, isFramework: item.isFramework, isTweak: item.isTweak))
+        }
+    }
+
+    // Show the post-sign feedback toast. It auto-dismisses after
+    // 3 s (only clears if no newer message replaced it).
+    func showSignFeedback(_ message: String, isGood: Bool) {
+        signFeedbackIsGood = isGood
+        withAnimation {
+            signFeedback = message
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+            if signFeedback == message {
+                withAnimation { signFeedback = nil }
+            }
         }
     }
     
@@ -357,7 +453,7 @@ struct LCTweakFolderView : View {
             errorInfo = error.localizedDescription
             return
         }
-        tweakItems.append(LCTweakItem(fileUrl: dest, isFolder: true, isFramework: false, isTweak: false, isEnabled: true))
+        tweakItems.append(LCTweakItem(fileUrl: dest, isFolder: true, isFramework: false, isTweak: false, isEnabled: true, isSigned: false))
         if isRoot {
             sharedModel.tweakFolderNames.append(newName)
         }
@@ -381,7 +477,8 @@ struct LCTweakFolderView : View {
 
                 let isFramework = toPath.lastPathComponent.hasSuffix(".framework")
                 let isTweak = toPath.lastPathComponent.hasSuffix(".dylib")
-                self.tweakItems.append(LCTweakItem(fileUrl: toPath, isFolder: false, isFramework: isFramework, isTweak: isTweak, isEnabled: true))
+                let isSigned = LCTweakItem.isExecutableSigned(fileUrl: toPath, isFramework: isFramework, isTweak: isTweak)
+                self.tweakItems.append(LCTweakItem(fileUrl: toPath, isFolder: false, isFramework: isFramework, isTweak: isTweak, isEnabled: true, isSigned: isSigned))
             }
         } catch {
             errorInfo = error.localizedDescription

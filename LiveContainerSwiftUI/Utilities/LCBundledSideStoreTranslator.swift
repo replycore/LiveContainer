@@ -60,15 +60,24 @@ enum LCBundledSideStoreTranslator {
         guard !foldersToSign.isEmpty else { return }
         // 两个文件夹的签名在一个 Task 里串行做：LCUtils 的签名机
         // 器不是并发安全的（CZFKeepAlive 部署的既有教训）。
+        // 只有两个文件夹都真正签上了才存摘要：没有证书密码时
+        // signTweaks 会静默返回（不抛错），直接存摘要会让以后
+        // 启动永远跳过签名，而插件一直没签上。
         Task {
+            var allSigned = true
             for folder in foldersToSign {
                 do {
-                    try await LCUtils.signTweaks(tweakFolderUrl: folder, force: true)
+                    let outcome = try await LCUtils.signTweaks(tweakFolderUrl: folder, force: true)
+                    if !outcome.didSign {
+                        NSLog("[SideStoreTranslator] sign skipped for %@: %@", folder.path, "\(outcome)")
+                        allSigned = false
+                    }
                 } catch {
                     NSLog("[SideStoreTranslator] sign failed for %@: %@", folder.path, error.localizedDescription)
                     return
                 }
             }
+            guard allSigned else { return }
             UserDefaults.standard.set(digest, forKey: signedDigestKey)
         }
     }

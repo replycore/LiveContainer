@@ -48,9 +48,9 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.35 from commit 0a20bd22, which hardens the
-# cellular renewal workflow (Step state/taskId/sequence +
-# coordinator) and fixes the Refresh All Apps continuation leak).
+# currently 0.7.0.36 from commit ba101ea3, which reports the
+# loopback status without the Wi-Fi gate (on top of the .29
+# cellular workflow hardening and continuation-leak fix)).
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp

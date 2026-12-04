@@ -576,15 +576,27 @@ final class CZFHostKeepAlive {
         }
         guard !foldersToSign.isEmpty else { return }
         Task {
+            // Only record the digest when every folder was actually
+            // signed. signTweaks returns without signing (and without
+            // throwing) when there is no certificate password, so
+            // saving the digest there would make later launches skip
+            // signing forever while the dylib stays unsigned.
+            var allSigned = true
             for folder in foldersToSign {
                 do {
-                    try await LCUtils.signTweaks(tweakFolderUrl: folder, force: true)
-                    CZFKeepAliveLog.event("LC", "sign-tweaks", ["folder": folder.lastPathComponent, "done": "true"])
+                    let outcome = try await LCUtils.signTweaks(tweakFolderUrl: folder, force: true)
+                    if outcome.didSign {
+                        CZFKeepAliveLog.event("LC", "sign-tweaks", ["folder": folder.lastPathComponent, "done": "true"])
+                    } else {
+                        CZFKeepAliveLog.event("LC", "sign-tweaks", ["folder": folder.lastPathComponent, "done": "false", "outcome": "\(outcome)"])
+                        allSigned = false
+                    }
                 } catch {
                     CZFKeepAliveLog.event("LC", "sign-tweaks", ["folder": folder.lastPathComponent, "done": "false", "error": error.localizedDescription])
                     return
                 }
             }
+            guard allSigned else { return }
             UserDefaults.standard.set(digest, forKey: "CZFKeepAliveSignedDigest")
         }
     }
