@@ -48,11 +48,10 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.29 from commit 729aff8a, which fixes in-app
-# cellular refresh leaving data off and failing the next run
-# with InvalidVPN). The nightly IPA is fetched fresh on every
-# build; this note only records which SideStore the release was
-# built against.
+# currently 0.7.0.30 from commit 0e357048, which fixes the Apps
+# tab title at the top and shows loopback status as a text pill).
+# The nightly IPA is fetched fresh on every build; this note only
+# records which SideStore the release was built against.
 cd tmp
 wget https://github.com/replycore/SideStore/releases/download/nightly/SideStore.ipa
 unzip SideStore.ipa
