@@ -20,6 +20,12 @@ struct LCTweakItem : Hashable {
     // never from a stored flag, so the mark cannot lie.
     let isSigned: Bool
 
+    // True when this item is a plain folder and every signable
+    // item inside it is currently validly signed (see
+    // checkFolderAllSigned). Only meaningful for folders;
+    // always false for files and .framework bundles.
+    let isFolderAllSigned: Bool = false
+
     var displayName: String {
         let name = fileUrl.lastPathComponent
         return isEnabled ? name : String(name.dropLast(LCTweakItem.disabledSuffix.count))
@@ -40,6 +46,50 @@ struct LCTweakItem : Hashable {
             executableURL = fileUrl
         }
         return checkCodeSignature((executableURL.path as NSString).utf8String)
+    }
+
+    // True when a plain folder contains at least one signable
+    // item (.dylib file or .framework bundle, searched
+    // recursively) and every signable item inside is currently
+    // validly signed. An empty folder, or one with no signable
+    // items, is false. Lets a folder row carry the same green
+    // mark as a signed plugin. Mirrors the signTweaks walk:
+    // plain subfolders are recursed into, .disabled folders
+    // are skipped, symlinks are never followed.
+    static func checkFolderAllSigned(folderUrl: URL) -> Bool {
+        let fm = FileManager.default
+        var foundSignable = false
+        var allSigned = true
+        func walk(_ url: URL, depth: Int) {
+            guard depth < 8, allSigned else { return }
+            guard let entries = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) else { return }
+            for entry in entries {
+                guard allSigned else { return }
+                guard let attributes = try? fm.attributesOfItem(atPath: entry.path),
+                      let fileType = attributes[.type] as? FileAttributeType,
+                      (fileType == FileAttributeType.typeDirectory || fileType == FileAttributeType.typeRegular) else { continue }
+                let name = entry.lastPathComponent
+                let baseName = name.hasSuffix(disabledSuffix) ? String(name.dropLast(disabledSuffix.count)) : name
+                if fileType == FileAttributeType.typeDirectory {
+                    if baseName.hasSuffix(".framework") {
+                        foundSignable = true
+                        if !isExecutableSigned(fileUrl: entry, isFramework: true, isTweak: false) {
+                            allSigned = false
+                        }
+                    } else {
+                        if name.hasSuffix(disabledSuffix) { continue }
+                        walk(entry, depth: depth + 1)
+                    }
+                } else if baseName.hasSuffix(".dylib") {
+                    foundSignable = true
+                    if !isExecutableSigned(fileUrl: entry, isFramework: false, isTweak: true) {
+                        allSigned = false
+                    }
+                }
+            }
+        }
+        walk(folderUrl, depth: 0)
+        return foundSignable && allSigned
     }
 }
 
@@ -81,7 +131,8 @@ struct LCTweakFolderView : View {
                 let isFramework = isFolder.boolValue && baseName.hasSuffix(".framework")
                 let isTweak = !isFolder.boolValue && baseName.hasSuffix(".dylib")
                 let isSigned = LCTweakItem.isExecutableSigned(fileUrl: fileUrl, isFramework: isFramework, isTweak: isTweak)
-                tmpTweakItems.append(LCTweakItem(fileUrl: fileUrl, isFolder: isFolder.boolValue, isFramework: isFramework, isTweak: isTweak, isEnabled: isEnabled, isSigned: isSigned))
+                let isFolderAllSigned = (isFolder.boolValue && !isFramework) ? LCTweakItem.checkFolderAllSigned(folderUrl: fileUrl) : false
+                tmpTweakItems.append(LCTweakItem(fileUrl: fileUrl, isFolder: isFolder.boolValue, isFramework: isFramework, isTweak: isTweak, isEnabled: isEnabled, isSigned: isSigned, isFolderAllSigned: isFolderAllSigned))
             }
             _tweakItems = State(initialValue: tmpTweakItems)
         } catch {
@@ -127,9 +178,12 @@ struct LCTweakFolderView : View {
                             }
                         }
                         .opacity(tweakItem.isEnabled ? 1 : 0.4)
-                        // Signed mark: only for signable plugins whose
-                        // code signature is currently valid on disk.
-                        if (tweakItem.isTweak || tweakItem.isFramework) && tweakItem.isSigned {
+                        // Signed mark: for a signable plugin whose
+                        // code signature is currently valid on disk,
+                        // and for a plain folder whose every signable
+                        // item inside is validly signed.
+                        if ((tweakItem.isTweak || tweakItem.isFramework) && tweakItem.isSigned)
+                            || (tweakItem.isFolder && !tweakItem.isFramework && tweakItem.isFolderAllSigned) {
                             HStack(spacing: 2) {
                                 Image(systemName: "checkmark.seal.fill")
                                 Text("lc.tweakView.signed".loc)
@@ -295,7 +349,7 @@ struct LCTweakFolderView : View {
         guard let index = tweakItems.firstIndex(of: tweakItem) else {
             return
         }
-        tweakItems[index] = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: enabled, isSigned: tweakItem.isSigned)
+        tweakItems[index] = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: enabled, isSigned: tweakItem.isSigned, isFolderAllSigned: tweakItem.isFolderAllSigned)
     }
 
     func deleteTweakItem(indexSet: IndexSet) {
@@ -372,7 +426,7 @@ struct LCTweakFolderView : View {
             return
         }
         tweakItems.remove(at: indexToRename)
-        let newTweakItem = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: tweakItem.isEnabled, isSigned: tweakItem.isSigned)
+        let newTweakItem = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: tweakItem.isEnabled, isSigned: tweakItem.isSigned, isFolderAllSigned: tweakItem.isFolderAllSigned)
         tweakItems.insert(newTweakItem, at: indexToRename)
 
         if isRoot {
@@ -422,7 +476,7 @@ struct LCTweakFolderView : View {
     // file is actually validly signed.
     func refreshSignedStates() {
         tweakItems = tweakItems.map { item in
-            LCTweakItem(fileUrl: item.fileUrl, isFolder: item.isFolder, isFramework: item.isFramework, isTweak: item.isTweak, isEnabled: item.isEnabled, isSigned: LCTweakItem.isExecutableSigned(fileUrl: item.fileUrl, isFramework: item.isFramework, isTweak: item.isTweak))
+            LCTweakItem(fileUrl: item.fileUrl, isFolder: item.isFolder, isFramework: item.isFramework, isTweak: item.isTweak, isEnabled: item.isEnabled, isSigned: LCTweakItem.isExecutableSigned(fileUrl: item.fileUrl, isFramework: item.isFramework, isTweak: item.isTweak), isFolderAllSigned: (item.isFolder && !item.isFramework) ? LCTweakItem.checkFolderAllSigned(folderUrl: item.fileUrl) : false)
         }
     }
 

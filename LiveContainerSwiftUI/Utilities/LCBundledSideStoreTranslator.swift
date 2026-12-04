@@ -53,7 +53,14 @@ enum LCBundledSideStoreTranslator {
                     updated = true
                 }
             }
-            if updated || !alreadySigned {
+            // A matching digest alone is not proof the file is
+            // signed: before .31 the digest was saved even when
+            // signTweaks silently skipped signing (e.g. no
+            // certificate password), so a stale digest can claim
+            // "signed" for an unsigned file. Only skip when the
+            // file on disk is also validly signed right now;
+            // otherwise re-sign and self-heal the digest.
+            if updated || !alreadySigned || !checkCodeSignature((dest.path as NSString).utf8String) {
                 foldersToSign.append(folder)
             }
         }

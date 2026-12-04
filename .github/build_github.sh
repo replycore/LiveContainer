@@ -48,10 +48,10 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.37 from commit 3629916f, which shows only the
-# loopback pill in the Apps tab title and retries the loopback
-# check like the pipeline (on top of .31's loopback status and
-# plugin-signing feedback)).
+# currently 0.7.0.44 from commit b7557075: trusts the cellular
+# workflow session for cellular mode (iOS 17 guards), falls back
+# to 10.7.0.1 for loopback peer-IP derivation (minimuxer 3a35216),
+# and fixes the Apps tab pill text to "本地回环").
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp

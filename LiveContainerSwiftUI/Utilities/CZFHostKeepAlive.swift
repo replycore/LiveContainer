@@ -568,7 +568,11 @@ final class CZFHostKeepAlive {
                 }
             }
             CZFKeepAliveLog.event("LC", "deployed", ["folder": folder.lastPathComponent, "updated": "\(updated)"])
-            if updated || !alreadySigned {
+            // As in the translator sync: a matching digest alone
+            // is not proof the file is signed (a pre-.31 digest
+            // may have been saved without signing). Only skip
+            // when the file on disk is also validly signed.
+            if updated || !alreadySigned || !checkCodeSignature((dest.path as NSString).utf8String) {
                 foldersToSign.append(folder)
             } else {
                 CZFKeepAliveLog.event("LC", "sign-tweaks", ["folder": folder.lastPathComponent, "skipped": "unchanged"])

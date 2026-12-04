@@ -50,39 +50,9 @@ extension LCUtils {
         
         // check if re-sign is needed
         // if signature is invalid, we need to re-sign. dylib and framework's main binary are supported
-        let fileURLs = try fm.contentsOfDirectory(at: tweakFolderUrl, includingPropertiesForKeys: nil)
-
         var signableFiles: [URL] = []
         var filesToSign: [URL] = []
-        
-        for fileURL in fileURLs {
-            var fileURL = fileURL
-            let attributes = try fm.attributesOfItem(atPath: fileURL.path)
-            let fileType = attributes[.type] as? FileAttributeType
-            if(fileType != FileAttributeType.typeDirectory && fileType != FileAttributeType.typeRegular) {
-                continue
-            }
-            let name = fileURL.lastPathComponent
-            let baseName = name.hasSuffix(".disabled") ? String(name.dropLast(".disabled".count)) : name
-            if(fileType == FileAttributeType.typeDirectory) {
-                if(!baseName.hasSuffix(".framework")) {
-                    continue
-                }
-                guard let frameworkBundle = Bundle(url: fileURL), let executableURL = frameworkBundle.executableURL else {
-                    continue
-                }
-                fileURL = executableURL
-            } else if (fileType == FileAttributeType.typeRegular && !baseName.hasSuffix(".dylib")) {
-                continue
-            }
-
-            signableFiles.append(fileURL)
-            if !force, checkCodeSignature((fileURL.path as NSString).utf8String) {
-                continue;
-            }
-            
-            filesToSign.append(fileURL)
-        }
+        try collectSignableFiles(under: tweakFolderUrl, fileManager: fm, depth: 0, signableFiles: &signableFiles, filesToSign: &filesToSign, force: force)
         
         if signableFiles.isEmpty {
             return .noFiles
@@ -113,6 +83,60 @@ extension LCUtils {
             }
         })
         return .signed(count: filesToSign.count)
+    }
+
+    // Collect every signable executable under a tweak folder.
+    // Recurses into plain subfolders, so signing the root Tweaks
+    // folder also signs dylibs living in a subfolder (e.g.
+    // SideStoreTranslator/SideStoreTranslator.dylib), which the
+    // old flat listing skipped. .framework bundles are entered
+    // for their main executable, as before. Symlinks are never
+    // followed (they are not .typeDirectory/.typeRegular), and
+    // the walk is depth-capped, so a cycle cannot loop forever.
+    // A folder renamed to .disabled is skipped, matching the
+    // rule that it gets signed again once re-enabled.
+    private static func collectSignableFiles(
+        under folderURL: URL,
+        fileManager fm: FileManager,
+        depth: Int,
+        signableFiles: inout [URL],
+        filesToSign: inout [URL],
+        force: Bool
+    ) throws {
+        guard depth < 8 else { return }
+        let fileURLs = try fm.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil)
+        for fileURL in fileURLs {
+            var fileURL = fileURL
+            let attributes = try fm.attributesOfItem(atPath: fileURL.path)
+            let fileType = attributes[.type] as? FileAttributeType
+            if fileType != FileAttributeType.typeDirectory && fileType != FileAttributeType.typeRegular {
+                continue
+            }
+            let name = fileURL.lastPathComponent
+            let baseName = name.hasSuffix(".disabled") ? String(name.dropLast(".disabled".count)) : name
+            if fileType == FileAttributeType.typeDirectory {
+                if baseName.hasSuffix(".framework") {
+                    guard let frameworkBundle = Bundle(url: fileURL), let executableURL = frameworkBundle.executableURL else {
+                        continue
+                    }
+                    fileURL = executableURL
+                } else {
+                    // Plain subfolder: recurse into it. A disabled
+                    // folder is skipped (signed again once re-enabled).
+                    if name.hasSuffix(".disabled") { continue }
+                    try collectSignableFiles(under: fileURL, fileManager: fm, depth: depth + 1, signableFiles: &signableFiles, filesToSign: &filesToSign, force: force)
+                    continue
+                }
+            } else if fileType == FileAttributeType.typeRegular && !baseName.hasSuffix(".dylib") {
+                continue
+            }
+
+            signableFiles.append(fileURL)
+            if !force, checkCodeSignature((fileURL.path as NSString).utf8String) {
+                continue
+            }
+            filesToSign.append(fileURL)
+        }
     }
         
     private static func authenticateUser(completion: @escaping (Bool, Error?) -> Void) {
