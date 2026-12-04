@@ -37,5 +37,11 @@ NSXPCListener* startAnonymousListener(NSObject<RefreshServer>* reporter) {
 }
 
 NSData* bookmarkForURL(NSURL* url) {
-    return [url bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+    // 以前传 error:0 把失败整个吞掉、返回 nil，Swift 调用方一强制解包就崩（宿主进程当场死、快捷指令只看到「App 出现问题」）。现在失败必须在日志里留痕，返回 nil 由调用方判空后走正常报错通道，不再崩。
+    NSError* error = nil;
+    NSData* bookmark = [url bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:&error];
+    if (!bookmark) {
+        NSLog(@"[SideStoreSupport] bookmarkForURL failed for %@: %@", url.path, error);
+    }
+    return bookmark;
 }

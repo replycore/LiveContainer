@@ -132,7 +132,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "启动扩展失败 %@。要使用「刷新所有应用」快捷指令，请重新安装 LiveContainer+SideStore，并确保装有 LiveProcess。如果使用 SideStore 安装，请选择 \"Keep App Extensions (Use Main Profile)\"。如果使用 Impactor，请选择 \"Only Register Main Bundle\"。如果使用其他侧载工具，请选择保留全部扩展，即不要移除任何扩展。"
+            "value": "启动扩展失败 %@。要使用「刷新所有应用」快捷指令，请重新安装 LiveContainer+SideStore，并确保装有 LiveProcess。如果使用 SideStore 安装，请选择 \"保留应用扩展（使用主描述文件）\"。如果使用 Impactor，请选择 \"仅注册主应用包\"。如果使用其他侧载工具，请选择保留全部扩展，即不要移除任何扩展。"
           }
         }
       }
@@ -268,7 +268,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "找不到 LiveProcess 组件。要使用「刷新所有应用」快捷指令，请重新安装 LiveContainer+SideStore，并确保装有 LiveProcess。如果使用 SideStore 安装，请选择 \"Keep App Extensions (Use Main Profile)\"。如果使用 PlumeImpactor，请选择 \"Only Register Main Bundle\"。如果使用其他侧载工具，请选择保留全部扩展，即不要移除任何扩展。"
+            "value": "找不到 LiveProcess 组件。要使用「刷新所有应用」快捷指令，请重新安装 LiveContainer+SideStore，并确保装有 LiveProcess。如果使用 SideStore 安装，请选择 \"保留应用扩展（使用主描述文件）\"。如果使用 PlumeImpactor，请选择 \"仅注册主应用包\"。如果使用其他侧载工具，请选择保留全部扩展，即不要移除任何扩展。"
           }
         }
       }

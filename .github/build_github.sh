@@ -48,10 +48,10 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.27 from commit d60c6b2a, which removes the
-# Check Renewal Network action). The nightly IPA is fetched fresh
-# on every build; this note only records which SideStore the
-# release was built against.
+# currently 0.7.0.28 from commit 4483f94f, which localizes the
+# widget configuration intent titles in Chinese). The nightly IPA
+# is fetched fresh on every build; this note only records which
+# SideStore the release was built against.
 cd tmp
 wget https://github.com/replycore/SideStore/releases/download/nightly/SideStore.ipa
 unzip SideStore.ipa

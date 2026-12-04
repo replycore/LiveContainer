@@ -135,7 +135,10 @@ class RefreshHandler: NSObject, RefreshServer {
         if (sideStorePid <= 0 || getpgid(sideStorePid) <= 0) && launchContinuation == nil {
             let lcHome = String(cString:getenv("LC_HOME_PATH"))
             let sideStoreHomeURL = URL(fileURLWithPath: lcHome).appendingPathComponent("Documents/SideStore")
-            let bookmarkData = bookmarkForURL(sideStoreHomeURL)!
+            // 书签拿不到绝不能强制解包崩溃（原写法会让冷跑直接崩掉宿主进程）：走现成的 throws 通道把错误交回快捷指令，底层原因 bookmarkForURL 已记日志。
+            guard let bookmarkData = bookmarkForURL(sideStoreHomeURL) else {
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "无法为内置 SideStore 创建数据目录书签，快捷指令无法继续。请先在 LiveContainer 里打开一次内置 SideStore 后再重试；若仍失败，请重新安装 LiveContainer+SideStore。"])
+            }
 
             // start LiveProcess
             let extensionItem = NSExtensionItem()
@@ -227,7 +230,10 @@ class RefreshHandler: NSObject, RefreshServer {
         if (sideStorePid <= 0 || getpgid(sideStorePid) <= 0) && launchContinuation == nil {
             let lcHome = String(cString:getenv("LC_HOME_PATH"))
             let sideStoreHomeURL = URL(fileURLWithPath: lcHome).appendingPathComponent("Documents/SideStore")
-            let bookmarkData = bookmarkForURL(sideStoreHomeURL)!
+            // 书签拿不到绝不能强制解包崩溃（原写法会让冷跑直接崩掉宿主进程）：走现成的 throws 通道把错误交回快捷指令，底层原因 bookmarkForURL 已记日志。
+            guard let bookmarkData = bookmarkForURL(sideStoreHomeURL) else {
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "无法为内置 SideStore 创建数据目录书签，快捷指令无法继续。请先在 LiveContainer 里打开一次内置 SideStore 后再重试；若仍失败，请重新安装 LiveContainer+SideStore。"])
+            }
 
             // start LiveProcess
             let extensionItem = NSExtensionItem()
