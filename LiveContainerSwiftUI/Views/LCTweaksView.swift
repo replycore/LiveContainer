@@ -24,7 +24,9 @@ struct LCTweakItem : Hashable {
     // item inside it is currently validly signed (see
     // checkFolderAllSigned). Only meaningful for folders;
     // always false for files and .framework bundles.
-    let isFolderAllSigned: Bool = false
+    // No default here: the explicit init below assigns it once,
+    // and a default here would double-initialize the let.
+    let isFolderAllSigned: Bool
 
     // Explicit memberwise init: the synthesized one does not
     // accept the newer isFolderAllSigned argument, so call
