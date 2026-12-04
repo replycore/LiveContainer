@@ -312,11 +312,12 @@ class RefreshHandler: NSObject, RefreshServer {
         }
     }
 
-    func finishCellularWorkflow(withContinuation continuation: String, cellularEnabled: Bool, finished: Bool, boolValue: Bool, error: String?) {
+    func finishCellularWorkflow(withContinuation continuation: String, cellularEnabled: Bool, finished: Bool, boolValue: Bool, state: String, taskId: String, sequence: Int, error: String?) {
         // 先更新纸条缓存：就算等待方已经超时离场，迟到的结果也能让
         // 后续的 EntityQuery 与「下一步」超时兜底用上最新状态。
         if #available(iOS 17.0, *), error == nil, !continuation.isEmpty {
-            storeCellularWorkflowStep(continuation: continuation, cellularEnabled: cellularEnabled, finished: finished)
+            storeCellularWorkflowStep(continuation: continuation, cellularEnabled: cellularEnabled, finished: finished,
+                                      state: state, taskId: taskId, sequence: sequence)
         }
 
         guard let c = workflowContinuation else {
@@ -328,7 +329,8 @@ class RefreshHandler: NSObject, RefreshServer {
         if let error {
             c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: error]))
         } else {
-            c.resume(returning: CellularWorkflowForwardResult(continuation: continuation, cellularEnabled: cellularEnabled, finished: finished, boolValue: boolValue))
+            c.resume(returning: CellularWorkflowForwardResult(continuation: continuation, cellularEnabled: cellularEnabled, finished: finished, boolValue: boolValue,
+                                                              state: state, taskId: taskId, sequence: sequence))
         }
     }
 

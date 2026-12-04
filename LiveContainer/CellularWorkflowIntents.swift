@@ -54,20 +54,39 @@ struct LCCellularRenewalWorkflowStep: AppEntity
     @Property(title: "Finished")
     var finished: Bool
 
+    // 2026-12-04 新增，镜像 SS 侧同名实体：本侧只透传、不解读。
+    // state 是协调器定的具名阶段（running / dataOffRequested /
+    // dataOnRequested / succeeded / failed / interrupted）；
+    // taskId 是一次会话的 UUID（与 continuation 不同）；
+    // sequence 是本纸条在会话内的序号（首张为 0）。
+    @Property(title: "State")
+    var state: String
+
+    @Property(title: "Task ID")
+    var taskId: String
+
+    @Property(title: "Sequence")
+    var sequence: Int
+
     var displayRepresentation: DisplayRepresentation {
         return DisplayRepresentation(title: "Cellular Renewal Step")
     }
 
-    init(continuation: String, cellularEnabled: Bool, finished: Bool)
+    init(continuation: String, cellularEnabled: Bool, finished: Bool,
+         state: String = "running", taskId: String = "", sequence: Int = 0)
     {
         self.continuation = continuation
         self.cellularEnabled = cellularEnabled
         self.finished = finished
+        self.state = state
+        self.taskId = taskId
+        self.sequence = sequence
     }
 
     init(result: CellularWorkflowForwardResult)
     {
-        self.init(continuation: result.continuation, cellularEnabled: result.cellularEnabled, finished: result.finished)
+        self.init(continuation: result.continuation, cellularEnabled: result.cellularEnabled, finished: result.finished,
+                  state: result.state, taskId: result.taskId, sequence: result.sequence)
     }
 }
 
@@ -125,7 +144,8 @@ struct BeginCellularRenewalWorkflowIntent: AppIntent
     {
         let result = try await performCellularWorkflowIntent(identifier: "BeginCellularRenewalWorkflowIntent", mangledTypeName: "9SideStore34BeginCellularRenewalWorkflowIntentV", continuation: "")
         let step = LCCellularRenewalWorkflowStep(result: result)
-        storeCellularWorkflowStep(continuation: step.continuation, cellularEnabled: step.cellularEnabled, finished: step.finished)
+        storeCellularWorkflowStep(continuation: step.continuation, cellularEnabled: step.cellularEnabled, finished: step.finished,
+                                  state: step.state, taskId: step.taskId, sequence: step.sequence)
         return step
     }
 }
@@ -149,7 +169,8 @@ struct ContinueCellularRenewalWorkflowIntent: AppIntent
         do {
             let result = try await performCellularWorkflowIntent(identifier: "ContinueCellularRenewalWorkflowIntent", mangledTypeName: "9SideStore37ContinueCellularRenewalWorkflowIntentV", continuation: continuation)
             let step = LCCellularRenewalWorkflowStep(result: result)
-            storeCellularWorkflowStep(continuation: step.continuation, cellularEnabled: step.cellularEnabled, finished: step.finished)
+            storeCellularWorkflowStep(continuation: step.continuation, cellularEnabled: step.cellularEnabled, finished: step.finished,
+                                      state: step.state, taskId: step.taskId, sequence: step.sequence)
             return .result(value: step)
         } catch {
             // 任何转发错误都降级，绝不抛给快捷指令：指令没有「出错

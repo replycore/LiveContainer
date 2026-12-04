@@ -829,6 +829,10 @@ class AppInfoProvider {
         handle.dragVerticalMargin = Constants.dockVerticalMargin
         handle.useLiquidGlass = SharedModel.isLiquidGlassEnabled
         handle.pullOpenTravel = handlePullTravel
+        // Fan morph: the pill deforms over the fan's own pull
+        // travel, so it is fully stretched exactly when the fan
+        // arrives.
+        handle.fanPullTravel = FanQuickSwitchController.summonPullTravel
         let handleHeight = collapsedDockHeight(for: dockWidth)
         let handleWidth = LCHiddenDockHandleView.handleWidth(forDockWidth: dockWidth)
         handle.pillWidth = handleWidth
@@ -844,7 +848,10 @@ class AppInfoProvider {
         let maxY = screenBounds.height - safeAreaInsets.bottom - Constants.dockVerticalMargin - frameHeight + flare
         let y = min(max(dockFrame.midY - frameHeight / 2, minY), maxY)
         let x = isOnRightSide ? screenBounds.width - handleWidth : 0
-        handle.frame = CGRect(x: x, y: y, width: handleWidth, height: frameHeight)
+        // A pull deform is a transform: set the frame through the
+        // deform-preserving setter, or a sync landing mid-pull
+        // corrupts the handle's bounds (see setFramePreservingDeform).
+        handle.setFramePreservingDeform(CGRect(x: x, y: y, width: handleWidth, height: frameHeight))
         handle.setNeedsLayout()
     }
 
@@ -1219,6 +1226,14 @@ class AppInfoProvider {
     /// frame and the content (dockMorphProgress) riding ONE
     /// morph spring, so the tap reads as one element deforming,
     /// not a second dock appearing on top of the pill.
+    /// The handle itself is part of that one element (Fan morph
+    /// 2026-12-04): it used to fade out on its own 0.18s clock
+    /// while the capsule was still small, so the pill vanished
+    /// first and the capsule read as a separate popup appearing
+    /// after it. It is now detached before the frame pass and
+    /// faded on the SAME morph spring as the frame and the
+    /// content — pill and capsule crossfade in lockstep, one
+    /// element throughout.
     @objc public func expandDockFromHidden() {
         DispatchQueue.main.async {
             guard self.isDockHidden, self.isVisible,
@@ -1243,17 +1258,38 @@ class AppInfoProvider {
             var noAnim = Transaction()
             noAnim.disablesAnimations = true
             withTransaction(noAnim) { self.dockMorphProgress = 0 }
+            // Detach the handle before the frame pass: the sync
+            // below would otherwise fade it out on its own clock
+            // (see above) — and a detached handle can no longer
+            // be re-synced or re-planted mid-morph. Its fade
+            // starts with the morph, in step 3.
+            let morphingHandle = self.hiddenHandle
+            self.hiddenHandle = nil
             self.isDockHidden = false
             self.isCollapsed = false
             // 2. The frame pass grows the capsule to its full
             //    frame on the morph spring (a size change runs on
-            //    it — see applyNewFrame); the handle fades out
-            //    through the sync below, and the content rides
+            //    it — see applyNewFrame); the content rides
             //    the same spring via dockMorphProgress. No slide
             //    flag, no icon pop: the morph IS the entrance.
             self.updateDockFrame()
             withAnimation(.spring(response: Constants.morphSpringResponse, dampingFraction: Constants.morphSpringDamping)) {
                 self.dockMorphProgress = 1
+            }
+            // 3. The pill fades on the same spring as the frame
+            //    and the content, so the two crossfade in
+            //    lockstep; once the morph has landed the handle
+            //    is off the window. A fresh handle is created on
+            //    demand the next time the dock hides.
+            if let handle = morphingHandle {
+                UIView.animate(withDuration: Constants.morphSpringResponse, delay: 0,
+                               usingSpringWithDamping: CGFloat(Constants.morphSpringDamping),
+                               initialSpringVelocity: 0,
+                               options: [.beginFromCurrentState, .curveEaseOut]) {
+                    handle.alpha = 0
+                } completion: { _ in
+                    handle.removeFromSuperview()
+                }
             }
         }
     }
@@ -2691,6 +2727,116 @@ final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate {
     /// by the manager like the drag margin: this view
     /// predates the multitask availability boundary.
     var pullOpenTravel: CGFloat = 48
+    /// How far in (pt) a pull must reach to summon the fan,
+    /// fed by the manager from the fan controller's own
+    /// travel: the deform below is measured over it, so the
+    /// pill is fully stretched exactly when the fan arrives.
+    var fanPullTravel: CGFloat = 32
+
+    // MARK: - Pull deform (2026-12-04, fan morph)
+
+    /// The pill's deformation under an inward pull: the pill
+    /// stretches toward the centre as the finger pulls it out,
+    /// and thins a little as it stretches, like pulled rubber
+    /// — the "being pulled" feel before the fan activates. The
+    /// wall edge stays pinned: the stretch grows the dome
+    /// toward the centre only, so the pill never slides off
+    /// its edge. Driven by the pull's progress (see
+    /// setPullDeform), a pure function of that progress, so
+    /// the lean and the locked pull — which hand the driving
+    /// over mid-gesture — can never disagree about the shape.
+    private var pullDeformSmoothed: CGFloat = 0
+    /// How far the pill stretches at full pull, as a share of
+    /// its width: +90% is ~14pt on the 16pt pill — a clear
+    /// elongation, still a pill, not a bar.
+    private static let maxPullStretch: CGFloat = 0.9
+    /// How much the pill thins at full pull: a slight vertical
+    /// squash, the rubber-band counterpart of the stretch.
+    private static let maxPullSquash: CGFloat = 0.12
+    /// The reset's spring, kept so a new pull starting inside
+    /// it can stop it cleanly (see setPullDeform): without the
+    /// handle, the in-flight spring would keep interpolating
+    /// toward rest under the finger's own deform.
+    private var pullDeformResetAnimator: UIViewPropertyAnimator?
+
+    /// Deform the pill for a pull progress (0 = rest, 1 = fully
+    /// summoned). The progress is smoothed twice over: a
+    /// one-pole filter (0.55 per event) takes the per-event
+    /// jitter out of the raw translation, and the ease-out
+    /// cubic (see lcEaseOutCubic) makes the deformation a
+    /// gradual gradient of the swipe distance — immediate at
+    /// the first millimetre, flat at full pull — never a snap,
+    /// a step, or a switch at a threshold. Set directly, no
+    /// animation: the finger drives it, the curves smooth it.
+    func setPullDeform(_ progress: CGFloat) {
+        pullDeformResetAnimator?.stopAnimation(true)
+        pullDeformResetAnimator = nil
+        let clamped = min(max(progress, 0), 1)
+        pullDeformSmoothed += (clamped - pullDeformSmoothed) * 0.55
+        applyPullDeform(eased: lcEaseOutCubic(pullDeformSmoothed))
+    }
+
+    /// Apply a (smoothed + eased) deform amount as the view's
+    /// transform: the wall edge stays pinned, the dome grows
+    /// toward the centre, and the grip counter-scales so it
+    /// keeps its own size. The centre never moves, so the fan's
+    /// pivot (this view's centre) is untouched by the deform.
+    private func applyPullDeform(eased: CGFloat) {
+        let sx = 1 + Self.maxPullStretch * eased
+        let sy = 1 - Self.maxPullSquash * eased
+        // Explicit matrix (scale, then translate): the wall
+        // edge is pinned, the dome grows toward the centre.
+        let w = bounds.width
+        let sign: CGFloat = isOnRightSide ? -1 : 1
+        let tx = sign * (sx - 1) * w / 2
+        transform = CGAffineTransform(a: sx, b: 0, c: 0, d: sy, tx: tx, ty: 0)
+        // The grip keeps its own size: counter-scale it, so the
+        // breathing glyph stays crisp while the pill around it
+        // stretches.
+        gripView.transform = CGAffineTransform(scaleX: 1 / sx, y: 1 / sy)
+    }
+
+    /// Set the frame while a pull deform is active: the deform
+    /// is a transform, and setting .frame under a transform
+    /// corrupts the bounds — so drop the transform, set the
+    /// frame, and put the deform straight back from the stored
+    /// smoothed progress. Needed because a frame sync (an app
+    /// launching or leaving mid-pull) can land while the finger
+    /// is still down.
+    func setFramePreservingDeform(_ frame: CGRect) {
+        guard transform != .identity else {
+            self.frame = frame
+            return
+        }
+        let eased = lcEaseOutCubic(pullDeformSmoothed)
+        transform = .identity
+        gripView.transform = .identity
+        self.frame = frame
+        applyPullDeform(eased: eased)
+    }
+
+    /// Spring the pill back to its rest shape (release, cancel,
+    /// or the pull converting to a move). Resets the smoothed
+    /// state so the next pull starts from rest, not from a
+    /// stale value. The caller picks the clock: the settle's
+    /// 0.22s spring, the dismiss's 0.18s fade.
+    func resetPullDeform(duration: TimeInterval = 0.22) {
+        pullDeformSmoothed = 0
+        pullDeformResetAnimator?.stopAnimation(true)
+        let animator = UIViewPropertyAnimator(duration: duration, dampingRatio: 0.85) { [weak self] in
+            self?.transform = .identity
+            self?.gripView.transform = .identity
+        }
+        // Weak captures only, so a detached handle (tap morph)
+        // holding a finished animator can still dealloc; the
+        // completion drops the stored animator once it lands.
+        animator.addCompletion { [weak self] _ in
+            guard let self else { return }
+            if self.pullDeformResetAnimator === animator { self.pullDeformResetAnimator = nil }
+        }
+        pullDeformResetAnimator = animator
+        animator.startAnimation()
+    }
     /// The travel a converted drag (pull turned move)
     /// had already spent when it changed its mind: the
     /// move math runs on the travel past this point, so
@@ -2954,6 +3100,15 @@ final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate {
                 if inward > 0 {
                     pullPeekSent = true
                     reportPull(.changed, inward: inward, translation: translation)
+                    // Fan morph: the pill already deforms under
+                    // the lean, before the pull locks — the
+                    // deformation is the finger's from the first
+                    // millimetre, on the smoothed + eased
+                    // progress, so the lock hands over a shape
+                    // already in motion, never a jump.
+                    if onFanSummon != nil {
+                        setPullDeform(inward / fanPullTravel)
+                    }
                 }
                 if inward >= 6, inward > vertical {
                     dragMode = 3
@@ -3041,9 +3196,11 @@ final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate {
                 snapToNearestEdge(gesture)
             } else if pullPeekSent {
                 // The drag died still undecided, leaning
-                // inward: the peek goes back.
+                // inward: the peek goes back, and the pill's
+                // deform springs back with it.
                 pullPeekSent = false
                 reportPull(.cancelled, inward: inward, translation: translation)
+                resetPullDeform()
             }
             restartIdleTimer()
         default:
@@ -3054,6 +3211,10 @@ final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate {
     private func beginMoveDrag() {
         dragMode = 2
         isFloating = true
+        // A pull that became a move leaves its deform behind:
+        // the pill springs back to its rest shape as the drag
+        // takes it over.
+        resetPullDeform()
         // Leaving the edge: the root flares melt
         // back into the pill.
         animateOutline(toDocked: false, duration: 0.2)

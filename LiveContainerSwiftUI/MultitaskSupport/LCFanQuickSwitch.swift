@@ -53,6 +53,22 @@
 //  moment, and every stage can be retraced by swiping back
 //  toward the edge.
 //
+//  Fan morph (2026-12-04): the gesture above is unchanged — only
+//  the ANIMATION of the pill and the fan changed, so the whole
+//  sequence reads as one element pulled out and deformed into the
+//  fan. The pill stretches toward the centre with the pull
+//  (LCHiddenDockHandleView.setPullDeform, driven from the lean
+//  onward), and the fan's stops, lens, name chip and arc spread
+//  OUT of the pill's position (LCDockQuickSwitchView.spreadProgress)
+//  instead of appearing at full size. Both ride the same smoothed
+//  + eased pull progress (lcEaseOutCubic over a one-pole smoothed
+//  progress), so the deformation is a gradual gradient of the swipe
+//  distance — no snap, no step, no threshold switch. The tap morph
+//  (pill → dock) got the same treatment in MultitaskDockView:
+//  the handle now fades on the morph spring itself, so pill and
+//  capsule crossfade in lockstep instead of the pill vanishing
+//  while the capsule is still small.
+//
 //  Everything fan-related lives in this file plus the hooks marked
 //  "Fan:" in MultitaskDockView.swift (the tap morph progress, the
 //  handle's fan-summon callback, the manager's fan session).
@@ -69,6 +85,21 @@ import UIKit
 /// LCHiddenDockHandleView.reportPull.)
 enum LCQuickSwitchPhase {
     case began, changed, ended, cancelled
+}
+
+/// Smooth easing for finger-driven morph visuals (2026-12-04, fan
+/// morph): ease-out cubic — it answers from the first millimetre
+/// (slope 3 at rest) and lands with a flat slope at full pull, so
+/// the pill's deformation and the fan's spread vary as one gradual
+/// gradient of the swipe distance: no linear snap, no hard
+/// threshold, no stepped change. Applied on top of the one-pole
+/// smoothed progress (see FanQuickSwitchController's
+/// fanVisualProgress and LCHiddenDockHandleView.setPullDeform),
+/// never on the gesture logic itself — thresholds, stages and
+/// haptics still read the raw progress.
+func lcEaseOutCubic(_ t: CGFloat) -> CGFloat {
+    let c = min(max(t, 0), 1)
+    return 1 - pow(1 - c, 3)
 }
 
 // MARK: - Handle quick switcher ribbon
@@ -359,6 +390,21 @@ final class LCDockQuickSwitchView: UIView {
         lastNamedIndex = -1
     }
 
+    /// The fan-spread progress (2026-12-04, fan morph): 0 = every
+    /// stop still gathered at the pill (the pivot), 1 = every stop
+    /// on its arc slot. Set by the controller from the smoothed +
+    /// eased pull progress; layoutItems picks it up, so the icons
+    /// bloom OUT of the pill along the arc as the finger pulls —
+    /// the fan is the pill pulled out and deformed into its fan
+    /// shape, not icons appearing at full size. The glass lens, the
+    /// name chip and the arc ride the same spread, so the whole fan
+    /// grows from the one point.
+    private(set) var spreadProgress: CGFloat = 0
+
+    func setSpread(_ progress: CGFloat) {
+        spreadProgress = min(max(progress, 0), 1)
+    }
+
     /// The summon's progress, driven by the finger's
     /// inward pull (Ann 2026-11-30: the reveal follows
     /// the finger, no timed animation may fight it):
@@ -414,12 +460,24 @@ final class LCDockQuickSwitchView: UIView {
         // the finger's, not a timed pop. At full reveal
         // this factor is exactly 1, the reference behaviour.
         let revealScale = 0.7 + 0.3 * revealProgress
-        // The fan's apex: the centre stop's slot, one
-        // radius straight in from the pill, plus its
-        // outward push.
+        // Fan morph (2026-12-04): the stops spread OUT of the pill.
+        // Each stop's centre is interpolated from the pivot (the
+        // pill's centre) to its arc slot by spreadProgress, so at
+        // spread 0 every icon is gathered at the pill and at spread
+        // 1 every icon is on its slot — the fan blooms out of the
+        // pill as the finger pulls, instead of appearing at full
+        // size. The spread is the smoothed + eased pull progress
+        // (see setSpread), never a timed animation, so the bloom
+        // follows the finger with no jump at any point.
+        let spread = spreadProgress
         let apex = CGPoint(
             x: isOnRightSide ? pivot.x - (fanRadius + push) : pivot.x + (fanRadius + push),
             y: pivot.y)
+        // The fan's apex rides the same spread: the lens starts at
+        // the pill and travels out to the centre stop's slot.
+        let spreadApex = CGPoint(
+            x: pivot.x + (apex.x - pivot.x) * spread,
+            y: pivot.y + (apex.y - pivot.y) * spread)
         for (index, container) in itemViews.enumerated() {
             let d = Double(index) - newPosition
             let scale = Self.scale(at: d)
@@ -437,9 +495,12 @@ final class LCDockQuickSwitchView: UIView {
             // stays smooth.
             let stopRadius = fanRadius + push * max(0, 1 - CGFloat(abs(d)))
             container.bounds = CGRect(x: 0, y: 0, width: size, height: size)
-            container.center = CGPoint(
+            let arcCenter = CGPoint(
                 x: pivot.x + (isOnRightSide ? -stopRadius : stopRadius) * cos(angle),
                 y: pivot.y + stopRadius * sin(angle))
+            container.center = CGPoint(
+                x: pivot.x + (arcCenter.x - pivot.x) * spread,
+                y: pivot.y + (arcCenter.y - pivot.y) * spread)
             container.alpha = CGFloat(alpha)
             container.isHidden = alpha <= 0.01
             // Overlapping stops stack by closeness:
@@ -454,17 +515,21 @@ final class LCDockQuickSwitchView: UIView {
         }
         // The lens pads the centre stop: the biggest
         // icon plus a margin all round, at the fan's
-        // apex. Its corner is the icon's own
-        // (0.2667 of size, the ratio every icon here
-        // is cut with): the lens is the selected
-        // icon's outline, scaled up (Ann 2026-11-30 —
-        // Weizhu's rounder lens corner was borrowed
-        // from a rectangular panel and never matched
-        // an icon). The rim ring is re-cut only when
-        // the size changes.
+        // apex — which rides the spread, so the lens
+        // travels out of the pill with the icons
+        // instead of waiting at the far end while they
+        // are still gathered (the name chip follows the
+        // lens, so it rides the spread too). Its corner
+        // is the icon's own (0.2667 of size, the ratio
+        // every icon here is cut with): the lens is the
+        // selected icon's outline, scaled up
+        // (Ann 2026-11-30 — Weizhu's rounder lens corner
+        // was borrowed from a rectangular panel and never
+        // matched an icon). The rim ring is re-cut only
+        // when the size changes.
         let blockSize = maxIcon + 16
         glassBlock.bounds = CGRect(x: 0, y: 0, width: blockSize, height: blockSize)
-        glassBlock.center = apex
+        glassBlock.center = spreadApex
         let radius = blockSize * 0.2667
         glassBlock.layer.cornerRadius = radius
         glassBlock.layer.cornerCurve = .continuous
@@ -503,8 +568,12 @@ final class LCDockQuickSwitchView: UIView {
         // width are interpolated from its middle-ness (1 at
         // the arc's middle, 0 at either end), so the line
         // reads light + thin at the top and bottom ends and
-        // deep + thick in the middle.
-        let arcR = Self.arcRadius(fanRadius: fanRadius, iconSize: iconSize)
+        // deep + thick in the middle. Its radius rides the
+        // spread too (fan morph): the arc grows out of the
+        // pill with the icons, a point at spread 0, its full
+        // radius at spread 1 — it never sits at full size
+        // while the fan is still gathered.
+        let arcR = max(Self.arcRadius(fanRadius: fanRadius, iconSize: iconSize) * spread, 0.5)
         let halfSpan = Self.arcHalfSpan(iconCount: items.count)
         let centreAngle: CGFloat = isOnRightSide ? .pi : 0
         let segmentCount = arcSegments.count
@@ -630,8 +699,23 @@ final class FanQuickSwitchController {
 
     /// How far in (pt) a pull must reach to count as fully
     /// summoned (Stage A's fan distance): the release gate, and
-    /// the travel the reveal progress is measured over.
-    private var quickSwitchPullTravel: CGFloat { 32 }
+    /// the travel the reveal progress is measured over. Shared
+    /// with the handle, which deforms the pill over the same
+    /// travel before the pull locks (see
+    /// LCHiddenDockHandleView.setPullDeform).
+    static let summonPullTravel: CGFloat = 32
+
+    /// The visuals' progress (2026-12-04, fan morph): the raw
+    /// progress is the gesture's own per-event translation —
+    /// already continuous — but a one-pole smooth (0.55 per
+    /// event) takes the last of the per-event jitter out of the
+    /// deformation, so the pill and the fan never stutter. Seeded
+    /// from the raw progress on the session's first event, so
+    /// the lean-to-lock handoff cannot jump. The gesture logic
+    /// (thresholds, stages, haptics) still reads the raw
+    /// progress: only the visuals are smoothed.
+    private var fanVisualProgress: CGFloat = 0
+    private var fanVisualProgressSeeded = false
 
     /// How far (pt) the finger slides to step one stop: the
     /// slide's gearing, shared by the step count and the
@@ -645,7 +729,15 @@ final class FanQuickSwitchController {
     func handleQuickSwitch(phase: LCQuickSwitchPhase, travel: CGPoint, velocity: CGPoint) {
         let onRight = pill?.isOnRightSide ?? true
         let inward = onRight ? -travel.x : travel.x
-        let progress = min(max(inward / quickSwitchPullTravel, 0), 1)
+        let progress = min(max(inward / Self.summonPullTravel, 0), 1)
+        // No session (beginQuickSwitch bailed — e.g. the last app
+        // left mid-pull): there is nothing to end or settle, but
+        // the pill may be deformed from the lean / locked pull,
+        // so spring it back instead of leaving it stretched.
+        if quickSwitchView == nil && (phase == .ended || phase == .cancelled) {
+            pill?.resetPullDeform()
+            return
+        }
         switch phase {
         case .began:
             beginQuickSwitch()
@@ -668,7 +760,7 @@ final class FanQuickSwitchController {
             // elastic spring back to the edge. Nothing opens, and
             // it never goes Home (a plain release is not a Home
             // gesture).
-            guard inward >= quickSwitchPullTravel else {
+            guard inward >= Self.summonPullTravel else {
                 settleQuickSwitch(inwardVelocity: onRight ? -velocity.x : velocity.x)
                 return
             }
@@ -704,12 +796,27 @@ final class FanQuickSwitchController {
 
     private func updateQuickSwitch(travel: CGPoint, progress: CGFloat, inward: CGFloat) {
         guard let strip = quickSwitchView else { return }
+        // Fan morph (2026-12-04): the visuals' progress is the
+        // smoothed one (see fanVisualProgress) — the raw progress
+        // stays the gesture's: summoned / arc-edge below read it,
+        // and the haptics fire on it. The pill deforms with the
+        // pull and the fan spreads out of the pill, both driven
+        // here every event, so the whole pull-out is one
+        // continuous motion from the pill to the fan.
+        if !fanVisualProgressSeeded {
+            fanVisualProgress = progress
+            fanVisualProgressSeeded = true
+        } else {
+            fanVisualProgress += (progress - fanVisualProgress) * 0.55
+        }
+        pill?.setPullDeform(progress)
+        strip.setSpread(lcEaseOutCubic(fanVisualProgress))
         // Stage A: the reveal IS the finger — opacity and scale
         // follow the inward pull over the summon travel, and
         // swiping back toward the edge fades/shrinks it back.
         // There is no latch: nothing sticks, every stage can be
         // retraced by swiping back.
-        let summoned = inward >= quickSwitchPullTravel
+        let summoned = inward >= Self.summonPullTravel
         let atArcEdge = inward >= arcEdgeDistance
         // The arrival edge: one light tick the moment the fan is
         // fully summoned — and again on each re-entry after the
@@ -807,6 +914,8 @@ final class FanQuickSwitchController {
         quickSwitchPastEnd = false
         wasSummoned = false
         wasAtArcEdge = false
+        fanVisualProgress = 0
+        fanVisualProgressSeeded = false
         quickSwitchSummonTravelY = 0
 
         let strip = LCDockQuickSwitchView(frame: parent.bounds)
@@ -895,6 +1004,12 @@ final class FanQuickSwitchController {
         quickSwitchArcEdgeFeedback = nil
         wasSummoned = false
         wasAtArcEdge = false
+        fanVisualProgress = 0
+        fanVisualProgressSeeded = false
+        // Fan morph: the pill springs back to its rest shape as
+        // the fan leaves, on the same 0.18s clock as the ribbon's
+        // fade — the morph runs backwards, not a snap.
+        pill?.resetPullDeform(duration: 0.18)
         UIView.animate(withDuration: 0.18, animations: {
             strip.setReveal(0)
         }, completion: { _ in
@@ -918,6 +1033,12 @@ final class FanQuickSwitchController {
         quickSwitchArcEdgeFeedback = nil
         wasSummoned = false
         wasAtArcEdge = false
+        fanVisualProgress = 0
+        fanVisualProgressSeeded = false
+        // Fan morph: the pill springs back with the ribbon, on the
+        // same 0.22s spring as the settle — the elastic return
+        // carries the deformation home, it does not drop it.
+        pill?.resetPullDeform(duration: 0.22)
         let progress = strip.revealProgress
         guard progress > 0.01 else {
             strip.removeFromSuperview()
@@ -926,7 +1047,7 @@ final class FanQuickSwitchController {
         // Spring velocity in the animator's units (full distance
         // per second): the finger's progress speed, signed toward
         // closing, over the distance left to close.
-        let closingSpeed = -inwardVelocity / quickSwitchPullTravel
+        let closingSpeed = -inwardVelocity / Self.summonPullTravel
         let springVelocity = min(max(closingSpeed / progress, -3), 3)
         UIView.animate(withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.85,
                        initialSpringVelocity: springVelocity,

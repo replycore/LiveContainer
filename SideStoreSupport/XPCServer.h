@@ -19,7 +19,9 @@ __attribute__((swift_attr("@Sendable")))
 // Cellular renewal workflow forwarding: the guest reports the Step fields
 // (or the Bool result) of one workflow intent call back to the host.
 // error is nil on success; on failure the scalar fields are meaningless.
-- (void)finishCellularWorkflowWithContinuation:(NSString*)continuation cellularEnabled:(BOOL)cellularEnabled finished:(BOOL)finished boolValue:(BOOL)boolValue error:(NSString*)error;
+// state / taskId / sequence (2026-12-04) are the coordinator's new Step
+// fields, carried through opaquely — the host does not interpret them.
+- (void)finishCellularWorkflowWithContinuation:(NSString*)continuation cellularEnabled:(BOOL)cellularEnabled finished:(BOOL)finished boolValue:(BOOL)boolValue state:(NSString*)state taskId:(NSString*)taskId sequence:(NSInteger)sequence error:(NSString*)error;
 @end
 
 @protocol RefreshClient

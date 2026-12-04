@@ -57,8 +57,8 @@ private func resolveType(_ mangledTypeName: String) throws -> any Any.Type {
 // - CellularWorkflowPendingRequest.json：{continuation, nonce}，
 //   触发前由调用方写下，intent 取走（读完即删）。
 // - CellularWorkflowLastResult.json：{nonce, kind, continuation,
-//   cellularEnabled, finished, boolValue}，intent 在结尾写下，
-//   调用方按 nonce 核对后读回。
+//   cellularEnabled, finished, state, taskId, sequence, boolValue}，
+//   intent 在结尾写下，调用方按 nonce 核对后读回。
 //
 // 目录定位的关键：写条子和读条子的代码永远与 SS 的 intent 跑在
 // 同一个进程里（guest 进程 / LC 宿主进程内的在进程路径），所以直接
@@ -71,6 +71,8 @@ enum CellularWorkflowSharedFiles
     private static let pendingFileName = "CellularWorkflowPendingRequest.json"
     private static let resultFileName = "CellularWorkflowLastResult.json"
 
+    // 新字段带默认值：旧格式的结果纸条（没有 state / taskId /
+    // sequence 三键）照常解得出，不会因为缺键整张读失败。
     private struct ResultNote: Decodable
     {
         var nonce: String?
@@ -78,6 +80,9 @@ enum CellularWorkflowSharedFiles
         var continuation: String
         var cellularEnabled: Bool
         var finished: Bool
+        var state: String = "running"
+        var taskId: String = ""
+        var sequence: Int = 0
         var boolValue: Bool
     }
 
@@ -144,7 +149,10 @@ enum CellularWorkflowSharedFiles
             return CellularWorkflowForwardResult(continuation: note.continuation,
                                                  cellularEnabled: note.cellularEnabled,
                                                  finished: note.finished,
-                                                 boolValue: note.boolValue)
+                                                 boolValue: note.boolValue,
+                                                 state: note.state,
+                                                 taskId: note.taskId,
+                                                 sequence: note.sequence)
         }
         return nil
     }
@@ -265,15 +273,17 @@ struct SideStoreIntentCaller {
                 _ = identifier
                 try await SideStoreIntentCaller.shared.performCellularWorkflowIntentDirect(mangledTypeName: mangledTypeName)
             } catch {
-                server.finishCellularWorkflow(withContinuation: continuation, cellularEnabled: true, finished: false, boolValue: false, error: error.localizedDescription)
+                // 失败路：没有结果纸条可读，新字段只能给保底值——
+                // 状态记 failed，会话标识与序号未知（空串 / 0）。
+                server.finishCellularWorkflow(withContinuation: continuation, cellularEnabled: true, finished: false, boolValue: false, state: "failed", taskId: "", sequence: 0, error: error.localizedDescription)
                 return
             }
 
             guard let result = CellularWorkflowSharedFiles.readResultNote(nonce: nonce) else {
-                server.finishCellularWorkflow(withContinuation: continuation, cellularEnabled: true, finished: false, boolValue: false, error: ssLocalizedError("SideStore workflow intent did not return a result."))
+                server.finishCellularWorkflow(withContinuation: continuation, cellularEnabled: true, finished: false, boolValue: false, state: "failed", taskId: "", sequence: 0, error: ssLocalizedError("SideStore workflow intent did not return a result."))
                 return
             }
-            server.finishCellularWorkflow(withContinuation: result.continuation, cellularEnabled: result.cellularEnabled, finished: result.finished, boolValue: result.boolValue, error: nil)
+            server.finishCellularWorkflow(withContinuation: result.continuation, cellularEnabled: result.cellularEnabled, finished: result.finished, boolValue: result.boolValue, state: result.state, taskId: result.taskId, sequence: result.sequence, error: nil)
         }
     }
 

@@ -48,9 +48,9 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.33 from commit 43b50d96, which fixes the Refresh
-# All Apps timeout in a hosted guest (hybrid bounded wait) and
-# excludes CGNAT peers from loopback selection).
+# currently 0.7.0.35 from commit 0a20bd22, which hardens the
+# cellular renewal workflow (Step state/taskId/sequence +
+# coordinator) and fixes the Refresh All Apps continuation leak).
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp
@@ -78,9 +78,6 @@ python3 ./.github/strip_ss_workflow_intents.py ./Payload/LiveContainer.app/Frame
 # copy intents
 cp ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Intents.intentdefinition ./Payload/LiveContainer.app/
 cp ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/ViewApp.intentdefinition ./Payload/LiveContainer.app/
-cp -r ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Metadata.appintents ./Payload/LiveContainer.app/Metadata.appintents
-sed -i '' 's/9SideStore20RefreshAllAppsIntentV/16SideStoreSupport20RefreshAllAppsIntentV/g' ./Payload/LiveContainer.app/Metadata.appintents/extract.actionsdata
-sed -i '' 's/9SideStore26RefreshAllAppsWidgetIntentV/16SideStoreSupport26RefreshAllAppsWidgetIntentV/g' ./Payload/LiveContainer.app/Metadata.appintents/extract.actionsdata
 
 # Copy the intent strings tables into the app bundle so Shortcuts
 # resolves the action titles from the app bundle: the display lookup

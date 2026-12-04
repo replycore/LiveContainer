@@ -17,10 +17,12 @@
 //    函数对接（存档要用的 LCSharedUtils 只在框架的桥接头里可见，
 //    而且存盘位置与格式保持原样，老存档文件继续可读）。
 //
-//  与 SS 侧 CellularRenewalWorkflowStep 的对应关系（2026-12-03 修订）：
-//  - 必须一字不差的：实体的显示名（蜂窝续签步骤）、三个属性的名字与
+//  与 SS 侧 CellularRenewalWorkflowStep 的对应关系（2026-12-03 修订，
+//  2026-12-04 补三字段）：
+//  - 必须一字不差的：实体的显示名（蜂窝续签步骤）、六个属性的名字与
 //    中文标题（continuation/接续标识、cellularEnabled/开启蜂窝、
-//    finished/已结束）。快捷指令里对纸条字段的引用靠属性名对上。
+//    finished/已结束、state/状态、taskId/任务标识、sequence/序号）。
+//    快捷指令里对纸条字段的引用靠属性名对上。
 //  - 必须不同的：Swift 类型名。二合一包里同时住着 SS 宾客侧的
 //    CellularRenewalWorkflowStep（模块 SideStore）与本镜像，326 前
 //    同名时应用级元数据按简单名合并、名字被宾客侧抢注（325 真机
@@ -28,22 +30,35 @@
 //    应用后，类型身份唯一、登记落点明确。SS 侧改字段时实体那边
 //    仍须同步改字段。
 //
+//  三个新字段（2026-12-04，SS 侧协调器新增，本侧原样透传、不解读）：
+//  - state：具名阶段，"running" / "dataOffRequested" / "dataOnRequested" /
+//    "succeeded" / "failed" / "interrupted"，由 SS 侧协调器定值；
+//  - taskId：一次会话的 UUID，与 continuation 不同；
+//  - sequence：本纸条在会话内的序号（宣布开关请求的编号，首张为 0）。
+//
 
 import Foundation
 
-/// 一次转发调用带回来的结果：纸条三字段 + Bool 口（检查/结束）的返回值。
+/// 一次转发调用带回来的结果：纸条六字段 + Bool 口（检查/结束）的返回值。
 public struct CellularWorkflowForwardResult
 {
     public var continuation: String
     public var cellularEnabled: Bool
     public var finished: Bool
+    public var state: String
+    public var taskId: String
+    public var sequence: Int
     public var boolValue: Bool
 
-    public init(continuation: String, cellularEnabled: Bool, finished: Bool, boolValue: Bool)
+    public init(continuation: String, cellularEnabled: Bool, finished: Bool, boolValue: Bool,
+                state: String = "running", taskId: String = "", sequence: Int = 0)
     {
         self.continuation = continuation
         self.cellularEnabled = cellularEnabled
         self.finished = finished
+        self.state = state
+        self.taskId = taskId
+        self.sequence = sequence
         self.boolValue = boolValue
     }
 }
@@ -51,11 +66,14 @@ public struct CellularWorkflowForwardResult
 // MARK: - 本侧纸条存档的对外存取（主应用 target 的实体查询与代理口用）
 
 /// 存一张纸条（代理口每次拿到新纸条都会存一份，RefreshHandler 收到
-/// guest 迟到的结果回调时也会存）。
+/// guest 迟到的结果回调时也会存）。新字段有默认值：老调用方只传
+/// 前三字段时，存为「还在跑」的会话。
 @available(iOS 17.0, *)
-public func storeCellularWorkflowStep(continuation: String, cellularEnabled: Bool, finished: Bool)
+public func storeCellularWorkflowStep(continuation: String, cellularEnabled: Bool, finished: Bool,
+                                      state: String = "running", taskId: String = "", sequence: Int = 0)
 {
-    CellularWorkflowStepCache.shared.store(continuation: continuation, cellularEnabled: cellularEnabled, finished: finished)
+    CellularWorkflowStepCache.shared.store(continuation: continuation, cellularEnabled: cellularEnabled, finished: finished,
+                                           state: state, taskId: taskId, sequence: sequence)
 }
 
 /// 按接续标识取回存档的纸条（boolValue 恒为 false，存档不记这一位）。
@@ -66,7 +84,10 @@ public func cachedCellularWorkflowStep(forContinuation continuation: String) -> 
     return CellularWorkflowForwardResult(continuation: continuation,
                                          cellularEnabled: record.cellularEnabled,
                                          finished: record.finished,
-                                         boolValue: false)
+                                         boolValue: false,
+                                         state: record.state,
+                                         taskId: record.taskId,
+                                         sequence: record.sequence)
 }
 
 /// 取回全部存档纸条（供实体查询的 suggestedEntities）。
@@ -77,7 +98,10 @@ public func allCachedCellularWorkflowSteps() -> [CellularWorkflowForwardResult]
         CellularWorkflowForwardResult(continuation: $0.continuation,
                                       cellularEnabled: $0.cellularEnabled,
                                       finished: $0.finished,
-                                      boolValue: false)
+                                      boolValue: false,
+                                      state: $0.state,
+                                      taskId: $0.taskId,
+                                      sequence: $0.sequence)
     }
 }
 
@@ -98,10 +122,16 @@ final class CellularWorkflowStepCache: @unchecked Sendable
 {
     static let shared = CellularWorkflowStepCache()
 
+    // 新字段带默认值：老存档文件（CellularWorkflowSteps.json）里没
+    // 有这三个键时，合成的 Decodable 初始化用默认值补上，旧文件
+    // 照常读得出，不会整盘丢掉。
     struct StoredStep: Codable
     {
         var cellularEnabled: Bool
         var finished: Bool
+        var state: String = "running"
+        var taskId: String = ""
+        var sequence: Int = 0
     }
 
     struct StepRecord
@@ -109,6 +139,9 @@ final class CellularWorkflowStepCache: @unchecked Sendable
         var continuation: String
         var cellularEnabled: Bool
         var finished: Bool
+        var state: String
+        var taskId: String
+        var sequence: Int
     }
 
     private let lock = NSLock()
@@ -161,11 +194,13 @@ final class CellularWorkflowStepCache: @unchecked Sendable
 
     // MARK: 存取
 
-    func store(continuation: String, cellularEnabled: Bool, finished: Bool)
+    func store(continuation: String, cellularEnabled: Bool, finished: Bool,
+               state: String = "running", taskId: String = "", sequence: Int = 0)
     {
         self.lock.withLock {
             self.loadFromDiskIfNeededLocked()
-            self.stepsByContinuation[continuation] = StoredStep(cellularEnabled: cellularEnabled, finished: finished)
+            self.stepsByContinuation[continuation] = StoredStep(cellularEnabled: cellularEnabled, finished: finished,
+                                                                state: state, taskId: taskId, sequence: sequence)
             self.persistLocked()
         }
     }
@@ -175,7 +210,8 @@ final class CellularWorkflowStepCache: @unchecked Sendable
         return self.lock.withLock {
             self.loadFromDiskIfNeededLocked()
             guard let record = self.stepsByContinuation[continuation] else { return nil }
-            return StepRecord(continuation: continuation, cellularEnabled: record.cellularEnabled, finished: record.finished)
+            return StepRecord(continuation: continuation, cellularEnabled: record.cellularEnabled, finished: record.finished,
+                              state: record.state, taskId: record.taskId, sequence: record.sequence)
         }
     }
 
@@ -183,7 +219,8 @@ final class CellularWorkflowStepCache: @unchecked Sendable
     {
         return self.lock.withLock {
             self.loadFromDiskIfNeededLocked()
-            return self.stepsByContinuation.map { StepRecord(continuation: $0.key, cellularEnabled: $0.value.cellularEnabled, finished: $0.value.finished) }
+            return self.stepsByContinuation.map { StepRecord(continuation: $0.key, cellularEnabled: $0.value.cellularEnabled, finished: $0.value.finished,
+                                                             state: $0.value.state, taskId: $0.value.taskId, sequence: $0.value.sequence) }
         }
     }
 }
