@@ -224,25 +224,33 @@ struct SideStoreIntentCaller {
         let _ = try await intent.perform()
     }
 
-    // call this when no IntentContext exists (when sidestore is loaded in LiveProcess)
-    func callRefreshIntent2(identifier: String, mangledTypeName: String, progressCallback: (Progress)->Void ) async throws {
-        try await withUnsafeThrowingContinuation { (c: UnsafeContinuation<(), any Error>) in
-            let parent = PrivateIntentRunner.run(
-                        identifier: identifier,
-                        mangledTypeName: mangledTypeName
-                    ) { result, error in
-                        print("performAction result=\(String(describing: result)), " +
-                              "error=\(String(describing: error))")
-                        if let error {
-                            c.resume(throwing: error)
-                        } else {
-                            c.resume()
-                        }
-                    }
-            if let parent {
-                progressCallback(parent)
+    // Resolve and perform the Refresh All Apps intent DIRECTLY from the
+    // Swift runtime, without the private Link runner (LNAppContext) —
+    // same pattern as performCellularWorkflowIntentDirect. The packaging
+    // strip removes RefreshAllIntent from the SideStore frameworks'
+    // Metadata.appintents (so Shortcuts resolves to the host proxy), so
+    // on a cold guest launch the Link runner fails with
+    // LNPerformActionErrorCodeActionNotFound. The intent is a
+    // ProgressReportingIntent, so progress still flows by observing
+    // intent.progress instead of the Link runner's parent Progress.
+    // perform() returns early (~20s) for guests; the pipeline keeps
+    // running and its armed finished notification reports the real
+    // outcome, so awaiting it here is correct.
+    func performRefreshIntentDirect(mangledTypeName: String, progressCallback: @escaping (Double) -> Void) async throws {
+        let resolvedType = try resolveType(mangledTypeName)
+        guard let intentType = resolvedType as? any ProgressReportingIntent.Type else {
+            throw SideStoreIntentError.typeIsNotAppIntent(mangledTypeName)
+        }
+
+        let intent = intentType.init()
+        let observation = intent.progress.observe(\.fractionCompleted, options: [.new]) { _, change in
+            if let fraction = change.newValue {
+                progressCallback(fraction)
             }
         }
+        defer { observation.invalidate() }
+
+        let _ = try await intent.perform()
     }
 }
 
@@ -258,10 +266,12 @@ struct SideStoreIntentCaller {
     // then read the result note the intent left in the shared container
     // (same process, so containerURL resolves exactly like SideStore's
     // own altstoreSharedDirectory) and report the fields back over XPC.
-    // The Refresh All Apps path (performRefreshForReal) still uses the
-    // Link runner: that intent is a ProgressReportingIntent and needs
-    // the Link machinery for progress reporting, and it is NOT stripped
-    // from the metadata.
+    // The Refresh All Apps path (performRefreshForReal) uses the same
+    // direct resolution (see performRefreshIntentDirect): the packaging
+    // strip also removes RefreshAllIntent from the frameworks'
+    // Metadata.appintents, so the Link runner fails the same way on a
+    // cold guest launch. Progress still flows — the intent is a
+    // ProgressReportingIntent, so its own progress is observed.
     @objc(performCellularWorkflowForRealWithIdentifier:mangledTypeName:continuation:nonce:server:)
     func performCellularWorkflowForReal(identifier: String, mangledTypeName: String, continuation: String, nonce: String, server: any RefreshServer) {
         Task {
@@ -290,16 +300,13 @@ struct SideStoreIntentCaller {
     @objc(performRefreshForRealWithIdentifier:mangledTypeName:server:)
     func performRefreshForReal(identifier: String, mangledTypeName: String, server: any RefreshServer) {
         Task {
+            // identifier is kept for the XPC interface; resolution is
+            // by mangled type name only.
+            _ = identifier
             do {
-                var obs: NSKeyValueObservation? = nil
-                try await SideStoreIntentCaller.shared.callRefreshIntent2(identifier: identifier, mangledTypeName: mangledTypeName) { progress in
-                    obs = progress.observe(\.fractionCompleted, options: [.new]) { progress, change in
-                        if let newValue = change.newValue {
-                            server.updateProgress(newValue)
-                        }
-                    }
+                try await SideStoreIntentCaller.shared.performRefreshIntentDirect(mangledTypeName: mangledTypeName) { fraction in
+                    server.updateProgress(fraction)
                 }
-                obs?.invalidate()
                 server.finish(nil)
             } catch {
                 server.finish(error.localizedDescription)

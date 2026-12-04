@@ -64,6 +64,12 @@ import Intents
     }
     
     func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
+        // Only ViewAppIntent has a handler here. The legacy SiriKit
+        // RefreshAllIntent is intentionally not handled (and no longer
+        // declared in INIntentsSupported by build_github.sh): its
+        // handler lives in the SideStore binary, which is only loaded
+        // into the guest process, so the host process has nothing to
+        // return for it. The supported path is the AppIntent host proxy.
         switch intent {
         case is ViewAppIntent: return ViewAppIntentHandler()
         default:

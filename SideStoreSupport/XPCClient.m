@@ -8,6 +8,8 @@
 #include "XPCServer.h"
 #include "../LiveContainer/utils.h"
 #include "../LiveContainer/LCSharedUtils.h"
+#import <objc/runtime.h>
+#import <objc/message.h>
 @import UIKit;
 
 @interface SideStoreClient(Swift)
@@ -66,9 +68,52 @@ void ensureSideStoreLiveProcessClientSetup(void) {
 }
 
 // Implement the callback method
+//
+// F3: the SideStore boot sequence (minimuxer start) runs as a detached
+// task, so UIApplicationDidFinishLaunchingNotification fires before the
+// minimuxer exists; the host would then send the refresh into a guest
+// that is not ready yet. Poll SideStore's AppBootManager boot-settled
+// flag before telling the host the guest has launched. The flag is read
+// through the ObjC runtime because this file cannot import the SideStore
+// Swift module's generated header: the SideStore binary is loaded into
+// this (guest) process by LiveProcess, so NSClassFromString finds it at
+// runtime. If the class is not there at all, the poll simply times out
+// and finishedLaunching is called anyway — the guest intent's own boot
+// gate (and the downstream readiness checks) still guard the refresh.
+static BOOL SSGuestBootCompleted(void) {
+    Class cls = NSClassFromString(@"SideStore.AppBootManager");
+    if (cls == Nil) {
+        cls = NSClassFromString(@"AltStore.AppBootManager");
+    }
+    if (cls == Nil) {
+        cls = NSClassFromString(@"AppBootManager");
+    }
+    if (cls == Nil) {
+        return NO;
+    }
+    SEL sel = @selector(isBootCompleted);
+    if (![cls respondsToSelector:sel]) {
+        return NO;
+    }
+    BOOL (*getter)(id, SEL) = (BOOL (*)(id, SEL))objc_msgSend;
+    return getter((id)cls, sel);
+}
+
++ (void)waitForGuestBootThenFinishLaunchingUntil:(NSDate *)deadline {
+    if (SSGuestBootCompleted() || [deadline timeIntervalSinceNow] <= 0) {
+        [handler.server finishedLaunching];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self waitForGuestBootThenFinishLaunchingUntil:deadline];
+    });
+}
+
 + (void)appDidFinishLaunching:(NSNotification *)notification {
-    NSDictionary *launchOptions = notification.userInfo;
-    [handler.server finishedLaunching];
+    // Wait for the SideStore boot sequence to settle (at most ~10s)
+    // before telling the host the guest is up, so a stuck boot cannot
+    // hang the host forever.
+    [self waitForGuestBootThenFinishLaunchingUntil:[NSDate dateWithTimeIntervalSinceNow:10.0]];
 }
 
 - (void) relaunchLC {
