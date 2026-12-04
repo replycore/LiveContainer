@@ -48,9 +48,10 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.36 from commit ba101ea3, which reports the
-# loopback status without the Wi-Fi gate (on top of the .29
-# cellular workflow hardening and continuation-leak fix)).
+# currently 0.7.0.37 from commit 3629916f, which shows only the
+# loopback pill in the Apps tab title and retries the loopback
+# check like the pipeline (on top of .31's loopback status and
+# plugin-signing feedback)).
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp
