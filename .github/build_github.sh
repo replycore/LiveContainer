@@ -48,8 +48,9 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.30 from commit 0e357048, which fixes the Apps
-# tab title at the top and shows loopback status as a text pill).
+# currently 0.7.0.33 from commit 43b50d96, which fixes the Refresh
+# All Apps timeout in a hosted guest (hybrid bounded wait) and
+# excludes CGNAT peers from loopback selection).
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp
