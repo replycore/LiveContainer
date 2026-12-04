@@ -541,71 +541,78 @@ func lcConfirmCancelDownload(_ action: @escaping () -> Void) {
 // a download. The capsule floats above the tab bar and is the
 // only touchable surface it adds — everything behind it stays
 // fully usable while a download runs.
-struct DownloadCapsule : View {
-    @ObservedObject var helper : DownloadHelper
-    /// Collapses the expanded card back to the circle (set by
-    /// the modifier; nil when the capsule is not expandable).
+/// Condensed pill content: the old full-width bottom card's
+/// content (app name, progress bar, %, pause, X) squeezed into
+/// a 44pt-tall pill half the old card's width. The name
+/// truncates, and the size / status line is folded into the %
+/// (the pill shows the number, not a separate status row).
+/// The pause and X buttons stay tappable; tapping the icon or
+/// the text areas collapses the pill (onBodyTap), tapping a
+/// button never also collapses it.
+struct DownloadPillContent: View {
+    @ObservedObject var helper: DownloadHelper
+    /// Collapses the pill back to the circle (set by the
+    /// modifier; nil when the pill is not expandable).
     /// Attached to the icon + text areas only, which are
     /// siblings of the pause / close buttons — so tapping a
-    /// button never also collapses the card.
+    /// button never also collapses the pill.
     var onBodyTap: (() -> Void)? = nil
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Group {
                 if let iconURL = helper.downloadIconURL {
                     SourceIconView(url: iconURL)
                 } else {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: 6)
                             .fill(Color(UIColor.tertiarySystemFill))
                         Image(systemName: "arrow.down")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
                 }
             }
-            .frame(width: 34, height: 34)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .frame(width: 24, height: 24)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
             .onTapGesture { onBodyTap?() }
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(helper.downloadName ?? "")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    if helper.isDownloading {
-                        Text(sizeText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(helper.downloadName ?? "")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
                 if helper.isDownloading {
                     if helper.totalSize > 0 {
                         ProgressView(value: clampedProgress, total: 1)
-                        Text("\(helper.isPaused ? "lc.download.paused".loc : "lc.download.downloading".loc) \(Int(clampedProgress * 100))%\(remainingSuffix)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     } else {
                         ProgressView()
                             .progressViewStyle(.linear)
-                        Text((helper.isPaused ? "lc.download.paused".loc : "lc.download.downloading".loc) + remainingSuffix)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 } else {
-                    // Install phase of the current job: the capsule
+                    // Install phase of the current job: the pill
                     // stays up with the real decompress/sign
                     // progress instead of disappearing until the
                     // next download starts.
                     ProgressView(value: min(max(helper.installProgressPercentage, 0), 1), total: 1)
-                    Text("lc.download.installing".loc + remainingSuffix)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .onTapGesture { onBodyTap?() }
+
+            // % (the old status line folded in): the current
+            // phase's percentage, bold, so the pill still shows
+            // the number without a separate status row.
+            if hasKnownProgress {
+                Text("\(Int(currentProgress * 100))%")
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            } else {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
 
             if helper.isDownloading {
                 // Pause / resume (Ann 2026-11-24): pauses the
@@ -631,32 +638,29 @@ struct DownloadCapsule : View {
                 .buttonStyle(.plain)
             }
         }
-        .downloadCapsuleChrome()
+        .padding(.horizontal, 10)
     }
 
     private var clampedProgress: Float {
         min(max(helper.downloadProgress, 0), 1)
     }
 
-    /// " · 还剩 N 个" while more jobs are waiting behind this one.
-    private var remainingSuffix: String {
-        helper.queuedInstallCount > 0
-            ? " · " + "lc.download.queuedRemaining %lld".localizeWithFormat(helper.queuedInstallCount)
-            : ""
-    }
-
-    private var sizeText: String {
-        if helper.totalSize > 0 {
-            return "\(formatBytes(helper.downloadedSize)) / \(formatBytes(helper.totalSize))"
+    /// Download % while downloading, install % while
+    /// installing — the single number the pill shows.
+    private var currentProgress: Float {
+        if helper.isDownloading {
+            return min(max(helper.downloadProgress, 0), 1)
         }
-        return formatBytes(helper.downloadedSize)
+        return min(max(helper.installProgressPercentage, 0), 1)
     }
 
-    private func formatBytes(_ bytes: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useKB, .useMB, .useGB] // Allow KB, MB, and GB
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: bytes)
+    /// False while downloading with no known total: there is
+    /// no % yet (the pill shows the down arrow instead).
+    private var hasKnownProgress: Bool {
+        if helper.isDownloading {
+            return helper.totalSize > 0
+        }
+        return true
     }
 
     func cancelDownload() {
@@ -852,47 +856,76 @@ struct CompletionCapsule: View {
     }
 }
 
-/// Circular floating download/install indicator (Ann
-/// 2026-12-04): replaces the bottom full-width banner
-/// (DownloadCapsule) as the always-visible form. One number in
-/// the centre — the current phase's percentage: download %
-/// while downloading, install % while installing. Tap expands
-/// to the full banner card (DownloadCapsule, via the
-/// modifier); drag moves it; dropping it near a screen edge
-/// snaps it to a compact %–only form on that edge. The look
-/// reuses the capsule's material card (regularMaterial,
-/// separator stroke, black 0.22 shadow), so it reads as the
-/// same control, not a new one.
-struct DownloadProgressCircle: View {
+/// Morphing progress control: a fixed 44pt circle that
+/// stretches horizontally from its own centre into a pill
+/// when tapped (same height, 44pt), and collapses back.
+/// The pill is half the old bottom card's width. One number in
+/// the centre when collapsed — the current phase's percentage:
+/// download % while downloading, install % while installing.
+/// The look reuses the material card (regularMaterial,
+/// separator stroke, black 0.22 shadow), so it reads as one
+/// control, not two. The circle is 44pt everywhere — snapped
+/// or free-floating — and never enlarges on drag.
+struct DownloadProgressControl: View {
     @ObservedObject var helper: DownloadHelper
-    /// True while snapped to a screen edge: compact form — %
-    /// only, no icon or paused badge.
-    var isSnapped: Bool = false
+    /// True while stretched into the pill.
+    var isExpanded: Bool = false
+    /// Pill width: half the old bottom card's width
+    /// (screen width minus 24pt padding, halved).
+    var pillWidth: CGFloat = 208
+    /// Collapses the pill back to the circle (set by the
+    /// modifier; nil when the control is not expandable).
+    /// Attached to the pill body only — the pause / X
+    /// buttons are siblings, so tapping one never also
+    /// collapses the pill.
+    var onBodyTap: (() -> Void)? = nil
 
-    /// Diameter: 68 free-floating, 44 edge-snapped.
-    var diameter: CGFloat { isSnapped ? 44 : 68 }
+    /// Fixed diameter: 44pt, snapped or floating alike.
+    static let diameter: CGFloat = 44
 
     var body: some View {
         ZStack {
-            Circle()
+            // One shape for both forms: a capsule 44pt wide
+            // IS a circle, so the background itself morphs
+            // as the width animates.
+            Capsule()
                 .fill(.regularMaterial)
                 .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
-            Circle()
+            Capsule()
                 .strokeBorder(Color(UIColor.separator), lineWidth: 0.5)
+            // Collapsed: progress ring + % (the old snapped
+            // circle). Fades out as the pill stretches open.
+            circleContent
+                .opacity(isExpanded ? 0 : 1)
+            // Expanded: condensed pill content. Fades in as
+            // the pill stretches open; clipped to the capsule
+            // so it is revealed by the stretch instead of
+            // spilling out while the pill is still narrow.
+            DownloadPillContent(helper: helper, onBodyTap: onBodyTap)
+                .frame(width: pillWidth)
+                .opacity(isExpanded ? 1 : 0)
+        }
+        .frame(width: isExpanded ? pillWidth : Self.diameter, height: Self.diameter)
+        .clipShape(Capsule())
+        .animation(.easeInOut(duration: 0.25), value: isExpanded)
+    }
+
+    private var circleContent: some View {
+        ZStack {
             // Progress ring around the number.
             if hasKnownProgress {
                 Circle()
-                    .stroke(Color(UIColor.tertiarySystemFill), lineWidth: ringWidth)
-                    .padding(ringInset)
+                    .stroke(Color(UIColor.tertiarySystemFill), lineWidth: 3)
+                    .padding(2)
                 Circle()
                     .trim(from: 0, to: CGFloat(currentProgress))
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: ringWidth, lineCap: .round))
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .padding(ringInset)
+                    .padding(2)
             }
             if hasKnownProgress {
                 Text("\(Int(currentProgress * 100))%")
-                    .font(.system(size: isSnapped ? 12 : 16, weight: .bold))
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.primary)
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)
@@ -901,33 +934,11 @@ struct DownloadProgressCircle: View {
                 // banner's indeterminate bar): there is no %
                 // to show yet.
                 Image(systemName: "arrow.down")
-                    .font(.system(size: isSnapped ? 12 : 16, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
-            // App icon badge, free-floating only: the
-            // edge-snapped form shows % only.
-            if !isSnapped, let iconURL = helper.downloadIconURL {
-                SourceIconView(url: iconURL)
-                    .frame(width: 24, height: 24)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(UIColor.separator), lineWidth: 0.5))
-                    .offset(x: diameter / 2 - 8, y: diameter / 2 - 8)
-            }
-            // Paused badge, free-floating only.
-            if !isSnapped, helper.isPaused {
-                Image(systemName: "pause.fill")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 18, height: 18)
-                    .background(Circle().fill(Color.orange))
-                    .offset(x: diameter / 2 - 6, y: -(diameter / 2 - 6))
-            }
         }
-        .frame(width: diameter, height: diameter)
     }
-
-    private var ringWidth: CGFloat { isSnapped ? 3 : 5 }
-    private var ringInset: CGFloat { isSnapped ? 2 : 3 }
 
     /// Download % while downloading, install % while
     /// installing — the single number the circle shows.
@@ -942,8 +953,7 @@ struct DownloadProgressCircle: View {
     }
 
     /// False while downloading with no known total: there is
-    /// no % yet (the expanded card shows the indeterminate
-    /// bar, as the old banner did).
+    /// no % yet (the pill shows the indeterminate bar).
     private var hasKnownProgress: Bool {
         if helper.isDownloading {
             return helper.totalSize > 0
@@ -958,11 +968,12 @@ public struct DownloadCapsuleModifier: ViewModifier {
     @EnvironmentObject var sceneDelegate: SceneDelegate
     @State var show = false
 
-    /// Expanded (banner-card) state: the circle stays visible
-    /// and tapping it, the card body, or anywhere outside the
-    /// card collapses back to the circle. The card's X keeps
-    /// the old semantics — confirm, then cancel everything
-    /// (DownloadHelper.cancel) — it is NOT a collapse.
+    /// Expanded (pill) state: the circle stretches into the
+    /// pill in place, and tapping the pill body, or anywhere
+    /// outside the pill, collapses back to the circle. The
+    /// pill's X keeps the old semantics — confirm, then
+    /// cancel everything (DownloadHelper.cancel) — it is NOT
+    /// a collapse.
     @State private var isExpanded = false
     /// The circle's centre in the overlay's coordinates, plus
     /// the in-flight drag offset. The dock's model
@@ -980,6 +991,8 @@ public struct DownloadCapsuleModifier: ViewModifier {
     @AppStorage("lc.downloadCircle.snappedEdge") private var storedSnappedEdge = ""
 
     /// True while the circle is snapped to a screen edge.
+    /// Position only now — the circle is 44pt whether
+    /// snapped or free-floating.
     private var isSnapped: Bool { !storedSnappedEdge.isEmpty }
 
     public func body(content: Content) -> some View {
@@ -999,23 +1012,27 @@ public struct DownloadCapsuleModifier: ViewModifier {
                             } else {
                                 if isExpanded {
                                     // Clear full-screen catcher:
-                                    // any tap outside the card
+                                    // any tap outside the pill
                                     // collapses back to the circle.
-                                    // It sits under the card, so
-                                    // the card's buttons still work.
+                                    // It sits under the pill, so
+                                    // the pill's buttons still work.
                                     Color.clear
                                         .contentShape(Rectangle())
                                         .onTapGesture { collapse() }
-                                    bottomCard {
-                                        DownloadCapsule(helper: helper, onBodyTap: collapse)
-                                    }
                                 }
-                                // The circle always rides on top.
-                                DownloadProgressCircle(helper: helper, isSnapped: isSnapped)
-                                    .position(circleCenterWithDrag)
-                                    .gesture(circleDragGesture(in: geometry.size))
-                                    .onTapGesture { toggleExpanded() }
-                                    .transition(.scale.combined(with: .opacity))
+                                // The morphing control: fixed 44pt
+                                // circle, stretches into the pill
+                                // from its own centre on tap.
+                                DownloadProgressControl(
+                                    helper: helper,
+                                    isExpanded: isExpanded,
+                                    pillWidth: pillWidth(in: geometry.size),
+                                    onBodyTap: collapse
+                                )
+                                .position(controlCenter(in: geometry.size))
+                                .gesture(circleDragGesture(in: geometry.size))
+                                .onTapGesture { toggleExpanded() }
+                                .transition(.scale.combined(with: .opacity))
                             }
                         }
                     }
@@ -1044,7 +1061,7 @@ public struct DownloadCapsuleModifier: ViewModifier {
                 refreshShow()
                 if completion != nil {
                     // A result card replaces the progress UI; an
-                    // expanded card must not survive into the
+                    // expanded pill must not survive into the
                     // next session.
                     isExpanded = false
                 }
@@ -1065,9 +1082,10 @@ public struct DownloadCapsuleModifier: ViewModifier {
             }
     }
 
-    /// The bottom-anchored card slot the old banner used: full
-    /// width, floating just above the tab bar. Used for the
-    /// expanded card and the success card alike.
+    /// The bottom-anchored card slot: full width, floating
+    /// just above the tab bar. Used for the success card
+    /// only now (the progress UI is the morphing circle /
+    /// pill, not a bottom card).
     @ViewBuilder
     private func bottomCard<Card: View>(@ViewBuilder content: () -> Card) -> some View {
         VStack {
@@ -1101,19 +1119,48 @@ public struct DownloadCapsuleModifier: ViewModifier {
         CGPoint(x: circleCenter.x + dragOffset.width, y: circleCenter.y + dragOffset.height)
     }
 
+    /// The control's live centre: when collapsed, the
+    /// circle's centre (base position plus the in-flight
+    /// drag offset); when expanded, the pill's centre — the
+    /// circle's spot clamped so the pill stays fully
+    /// on-screen. The pill grows symmetrically from the
+    /// circle's centre, and extends rightward when the
+    /// circle sits at the left edge, leftward at the right
+    /// edge.
+    private func controlCenter(in size: CGSize) -> CGPoint {
+        isExpanded ? pillCenter(in: size) : circleCenterWithDrag
+    }
+
+    /// Pill width: half the old bottom card's width (the
+    /// card was full width minus 24pt horizontal padding).
+    private func pillWidth(in size: CGSize) -> CGFloat {
+        (size.width - 24) / 2
+    }
+
+    /// Pill centre: the circle's centre, clamped so the
+    /// pill (pillWidth wide) never leaves the screen
+    /// (4pt margin, same as the circle clamp).
+    private func pillCenter(in size: CGSize) -> CGPoint {
+        let width = pillWidth(in: size)
+        let half = width / 2
+        let x = max(half + 4, min(size.width - half - 4, circleCenter.x))
+        return CGPoint(x: x, y: clampedCircleY(circleCenter.y, in: size))
+    }
+
     /// The dock's drag (MultitaskDockView): minimumDistance 8
     /// so a tap still lands, the first 8pt subtracted so the
     /// circle tracks the finger 1:1 once the drag engages,
-    /// and the same magnetic snap spring on release.
+    /// and the same magnetic snap spring on release. The
+    /// circle stays 44pt throughout — dragging away from an
+    /// edge no longer enlarges it, and it never sits
+    /// off-screen mid-drag.
     private func circleDragGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
-                // A drag out of the edge-snapped form restores
-                // the full circle first (its centre stays, so
-                // no jump — a few points may sit past the edge
-                // until the finger moves it in); a drag while
-                // expanded collapses the card so the finger
-                // owns the circle.
+                // A drag out of the edge-snapped form unsnaps
+                // it (its centre stays, so no jump); a drag
+                // while expanded collapses the pill so the
+                // finger owns the circle.
                 if isSnapped {
                     storedSnappedEdge = ""
                 }
@@ -1148,8 +1195,8 @@ public struct DownloadCapsuleModifier: ViewModifier {
     /// Drop within this distance of the left / right edge
     /// snaps to that edge (compact %–only form).
     private var snapThreshold: CGFloat { 72 }
-    /// Half the free-floating diameter, for clamping.
-    private var freeHalfDiameter: CGFloat { 34 }
+    /// Half the fixed 44pt diameter, for clamping.
+    private var freeHalfDiameter: CGFloat { 22 }
 
     private var safeAreaInsets: UIEdgeInsets {
         sceneDelegate.window?.safeAreaInsets ?? .zero
@@ -1213,17 +1260,18 @@ public struct DownloadCapsuleModifier: ViewModifier {
         circleCenter = center
     }
 
-    // The capsule lives for the whole install session — downloads
+    // The control lives for the whole install session — downloads
     // and the install phases in between — and then hands its
     // place to the success card when the session report sets one.
     // The progress form shows on EVERY tab, the sources tab
     // included (Ann 2026-11-27, reversing the 2026-11-25 rule
-    // that hid it there): the capsule is the session's control
-    // panel — pause / cancel, queue count, the install phase —
-    // while a source row's ring is only that row's progress;
-    // the two are not duplicates, and a capsule that pops in
-    // and out as tabs change reads as a bug. Result cards
-    // (success / batch failures) show on every tab as before.
+    // that hid it there): the circle / pill is the session's
+    // control panel — pause / cancel, queue count, the install
+    // phase — while a source row's ring is only that row's
+    // progress; the two are not duplicates, and a control that
+    // pops in and out as tabs change reads as a bug. Result
+    // cards (success / batch failures) show on every tab as
+    // before.
     private func refreshShow() {
         let resultCard = helper.installCompletion != nil && !helper.isInstallSessionActive
         let progress = helper.isDownloading || helper.isInstallSessionActive
@@ -1237,7 +1285,7 @@ public struct DownloadCapsuleModifier: ViewModifier {
     }
 
     // Tab bar height (49) + bottom safe area + a small gap, so the
-    // capsule floats just above the tab bar on any device.
+    // success card floats just above the tab bar on any device.
     private var capsuleBottomOffset: CGFloat {
         49 + (sceneDelegate.window?.safeAreaInsets.bottom ?? 0) + 10
     }
