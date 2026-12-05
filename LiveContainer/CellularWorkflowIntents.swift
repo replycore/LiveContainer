@@ -218,3 +218,51 @@ struct FinishCellularRenewalWorkflowIntent: AppIntent
         }
     }
 }
+
+// MARK: - Refresh All Apps 代理口（住在主应用二进制里）
+//
+// 为什么必须住在主应用 target（2026-12-05 搬家）：它原先住在
+// SideStoreSupport 框架里，客体（SideStoreApp.framework）里还有一份
+// 同名注册（intentClassName 都是 "RefreshAllIntent"，且客体那份带
+// AppShortcuts 短语）。两份都在时，快捷指令解析到客体那份；客体
+// 框架只在 LiveProcess 客体跑起来后才加载，冷启动（应用被杀掉）时
+// 框架未加载，解析立刻失败报 ActionNotFound——3.8.14.55/.56 实测：
+// 杀后台跑 Refresh All Apps 在开始执行时就报 app 错误，刷新记录里
+// 连那次的记录都没有（客体根本没跑起来），而后台（已运行）正常，
+// 蜂窝那三条（单注册、主应用）冷启动正常。.56 把宿主等客体启动
+// 从 20 秒改成 300 秒没用，因为失败在调用解析那一刻、不是等超时。
+// 搬家后主应用元数据必然收录它，客体那份由 strip 脚本在组装时去掉
+// （见 .github/strip_ss_workflow_intents.py），只剩这一份注册，冷
+// 启动解析落到主应用，performIntentRefresh 再经 RefreshHandler
+// 把调用经 XPC 转给客体。已搭好的指令不需要重搭（指令文件里不存
+// 类型名，靠 intentClassName "RefreshAllIntent" 认）；蜂窝那三条
+// 搬家时已验证过这一点。perform() 与原来框架里的版本一字不差。
+@available(iOS 17.0, *)
+public struct RefreshAllAppsIntent: AppIntent, CustomIntentMigratedAppIntent, PredictableIntent, ProgressReportingIntent, ForegroundContinuableIntent
+{
+    public static let intentClassName = "RefreshAllIntent"
+
+    public static var title: LocalizedStringResource = "Refresh All Apps"
+    public static var description = IntentDescription("Refreshes your sideloaded apps to prevent them from expiring.")
+
+    public init() {}
+
+    public static var parameterSummary: some ParameterSummary {
+        Summary("Refresh All Apps")
+    }
+
+    public static var predictionConfiguration: some IntentPredictionConfiguration {
+        IntentPrediction {
+            DisplayRepresentation(
+                title: "Refresh All Apps",
+                subtitle: ""
+            )
+        }
+    }
+
+    public func perform() async throws -> some IntentResult & ProvidesDialog
+    {
+        let finished = try await performIntentRefresh(identifier: "RefreshAllIntent", mangledTypeName: "9SideStore20RefreshAllAppsIntentV", intentProgress: progress)
+        return .result(dialog: finished ? "All apps have been refreshed." : "Refresh continues in the background.")
+    }
+}

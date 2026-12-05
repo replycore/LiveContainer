@@ -20,7 +20,7 @@ func ssLocalizedError(format key: String, _ args: CVarArg...) -> String {
 }
 
 @available(iOS 17.0, *)
-func performIntentRefresh(identifier: String, mangledTypeName: String, intentProgress: Progress) async throws -> Bool {
+public func performIntentRefresh(identifier: String, mangledTypeName: String, intentProgress: Progress) async throws -> Bool {
     intentProgress.totalUnitCount = 100
     if UserDefaults.isSideStore() {
         try await SideStoreIntentCaller.shared.callRefreshIntent(mangledTypeName: mangledTypeName)
@@ -46,39 +46,14 @@ public struct RefreshAllAppsWidgetIntent: AppIntent, ProgressReportingIntent
     }
 }
 
-@available(iOS 17.0, *)
-public struct RefreshAllAppsIntent: AppIntent, CustomIntentMigratedAppIntent, PredictableIntent, ProgressReportingIntent, ForegroundContinuableIntent
-{
-    public static let intentClassName = "RefreshAllIntent"
-    
-    public static var title: LocalizedStringResource = "Refresh All Apps"
-    public static var description = IntentDescription("Refreshes your sideloaded apps to prevent them from expiring.")
-    
-    public init() {}
-    
-    public static var parameterSummary: some ParameterSummary {
-        Summary("Refresh All Apps")
-    }
-    
-    public static var predictionConfiguration: some IntentPredictionConfiguration {
-        IntentPrediction {
-            DisplayRepresentation(
-                title: "Refresh All Apps",
-                subtitle: ""
-            )
-        }
-    }
-    
-    public func perform() async throws -> some IntentResult & ProvidesDialog
-    {
-        let finished = try await performIntentRefresh(identifier: "RefreshAllIntent", mangledTypeName: "9SideStore20RefreshAllAppsIntentV", intentProgress: progress)
-        return .result(dialog: finished ? "All apps have been refreshed." : "Refresh continues in the background.")
-    }
-
-}
-
 // MARK: - 蜂窝续签工作流代理口
 //
+// 注意：Refresh All Apps 的代理口不在这里。它由主应用二进制自己声明
+// （LiveContainer/CellularWorkflowIntents.swift），主应用的 AppIntents
+// 花名册才登记得到。框架里的同名声明会和客体（SideStoreApp.framework）
+// 的同名注册重复，快捷指令冷启动时解析到客体那份、框架未加载就报
+// ActionNotFound（见 strip_ss_workflow_intents.py）。这里只留
+// RefreshAllAppsWidgetIntent（小组件用）。
 // SS 侧四个真口在 SS 仓库实现（CellularRenewalWorkflowIntents.swift），
 // 二合一里快捷指令看不见它们，所以 LC 名下摆四个同名代理口转发：
 // 入场券（continuation）经 XPC 控制通道带进 guest，结果纸条由 guest
