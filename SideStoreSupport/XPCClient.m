@@ -8,6 +8,8 @@
 #include "XPCServer.h"
 #include "../LiveContainer/utils.h"
 #include "../LiveContainer/LCSharedUtils.h"
+#import <objc/runtime.h>
+#import <objc/message.h>
 @import UIKit;
 
 @interface SideStoreClient(Swift)
@@ -23,6 +25,21 @@
 @end
 
 static LiveProcessSideStoreHandler* handler = nil;
+
+// Reads SideStore.AppBootManager.isBootCompleted via the Objective-C
+// runtime (see SS AppBootManager.swift). Returns NO when the class or
+// the flag is missing (older bundled SideStore), so the caller falls
+// through after its timeout instead of hanging.
+static BOOL SSGuestBootCompleted(void) {
+    Class cls = NSClassFromString(@"SideStore.AppBootManager");
+    if (cls == Nil) { cls = NSClassFromString(@"AltStore.AppBootManager"); }
+    if (cls == Nil) { cls = NSClassFromString(@"AppBootManager"); }
+    if (cls == Nil) { return NO; }
+    SEL sel = @selector(isBootCompleted);
+    if (![cls respondsToSelector:sel]) { return NO; }
+    BOOL (*getter)(id, SEL) = (BOOL (*)(id, SEL))objc_msgSend;
+    return getter((id)cls, sel);
+}
 
 static void setupSideStoreLiveProcessClient(void) {
     handler = [PrivClass(LiveProcessSideStoreHandler) shared];
@@ -66,9 +83,21 @@ void ensureSideStoreLiveProcessClientSetup(void) {
 }
 
 // Implement the callback method
++ (void)waitForGuestBootThenFinishLaunchingUntil:(NSDate *)deadline {
+    if (SSGuestBootCompleted() || [deadline timeIntervalSinceNow] <= 0) {
+        [handler.server finishedLaunching];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self waitForGuestBootThenFinishLaunchingUntil:deadline];
+    });
+}
+
 + (void)appDidFinishLaunching:(NSNotification *)notification {
-    NSDictionary *launchOptions = notification.userInfo;
-    [handler.server finishedLaunching];
+    // Wait for the SideStore boot sequence to settle (at most ~5s)
+    // before telling the host the guest is up, so a stuck boot cannot
+    // hang the host forever.
+    [self waitForGuestBootThenFinishLaunchingUntil:[NSDate dateWithTimeIntervalSinceNow:5.0]];
 }
 
 - (void) relaunchLC {

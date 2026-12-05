@@ -64,6 +64,9 @@ import Intents
     }
     
     func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
+        // Only ViewAppIntent is handled here: RefreshAllIntent's legacy
+        // handler lives in the SideStore binary, loaded only into the
+        // guest process, so the host has nothing to return for it.
         switch intent {
         case is ViewAppIntent: return ViewAppIntentHandler()
         default:

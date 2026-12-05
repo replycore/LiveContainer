@@ -20,13 +20,14 @@ func ssLocalizedError(format key: String, _ args: CVarArg...) -> String {
 }
 
 @available(iOS 17.0, *)
-func performIntentRefresh(identifier: String, mangledTypeName: String, intentProgress: Progress) async throws {
+func performIntentRefresh(identifier: String, mangledTypeName: String, intentProgress: Progress) async throws -> Bool {
     intentProgress.totalUnitCount = 100
     if UserDefaults.isSideStore() {
         try await SideStoreIntentCaller.shared.callRefreshIntent(mangledTypeName: mangledTypeName)
+        return true
     } else {
         RefreshHandler.shared.progress = intentProgress
-        try await RefreshHandler.shared.startRefresh(identifier: identifier, mangledName: mangledTypeName)
+        return try await RefreshHandler.shared.startRefresh(identifier: identifier, mangledName: mangledTypeName)
     }
 }
 
@@ -40,7 +41,7 @@ public struct RefreshAllAppsWidgetIntent: AppIntent, ProgressReportingIntent
     
     public func perform() async throws -> some IntentResult
     {
-        try await performIntentRefresh(identifier: "RefreshAllAppsWidgetIntent", mangledTypeName: "9SideStore26RefreshAllAppsWidgetIntentV", intentProgress: progress)
+        _ = try await performIntentRefresh(identifier: "RefreshAllAppsWidgetIntent", mangledTypeName: "9SideStore26RefreshAllAppsWidgetIntentV", intentProgress: progress)
         return .result()
     }
 }
@@ -70,8 +71,8 @@ public struct RefreshAllAppsIntent: AppIntent, CustomIntentMigratedAppIntent, Pr
     
     public func perform() async throws -> some IntentResult & ProvidesDialog
     {
-        try await performIntentRefresh(identifier: "RefreshAllIntent", mangledTypeName: "9SideStore20RefreshAllAppsIntentV", intentProgress: progress)
-        return .result(dialog: "All apps have been refreshed.")
+        let finished = try await performIntentRefresh(identifier: "RefreshAllIntent", mangledTypeName: "9SideStore20RefreshAllAppsIntentV", intentProgress: progress)
+        return .result(dialog: finished ? "All apps have been refreshed." : "Refresh continues in the background.")
     }
 
 }
@@ -99,7 +100,12 @@ public func performCellularWorkflowIntent(identifier: String, mangledTypeName: S
 }
 
 class RefreshHandler: NSObject, RefreshServer {
-    var c: UnsafeContinuation<(), any Error>? = nil
+    var c: UnsafeContinuation<Bool, any Error>? = nil
+    // When the refresh request was sent to the guest; used to tell a
+    // genuine guest completion apart from the guest's early return
+    // (see finish(_:)). Nilled out at every resume site so a late
+    // finish() is a no-op.
+    var refreshSentAt: Date? = nil
     var workflowContinuation: UnsafeContinuation<CellularWorkflowForwardResult, any Error>? = nil
     var workflowNonce: String? = nil
     var launchContinuation: UnsafeContinuation<(), any Error>? = nil
@@ -111,10 +117,19 @@ class RefreshHandler: NSObject, RefreshServer {
     
     static var shared = RefreshHandler()
     
-    func startRefresh(identifier: String, mangledName: String) async throws {
+    // Returns true when the guest reported a genuine finish, false
+    // when the host resumed early on its own budget (the refresh keeps
+    // running in the guest; the armed notification reports the outcome).
+    // Single overall budget of 20s from entry, measured against the
+    // same clock the guest intent uses, so the host return plus the
+    // guest's ~20s early return stay well inside Shortcuts' ~30s window.
+    func startRefresh(identifier: String, mangledName: String) async throws -> Bool {
+        let hostDeadline = Date().addingTimeInterval(20)
+
         if sideStorePid <= 0 || getpgid(sideStorePid) <= 0, let c {
             c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore quit unexpectedly")]))
             self.c = nil
+            self.refreshSentAt = nil
         }
         
         if c != nil {
@@ -123,12 +138,12 @@ class RefreshHandler: NSObject, RefreshServer {
         
         if listener == nil {
             guard let listener = startAnonymousListener(self) else {
-                return
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Failed to start XPC listener.")])
             }
             self.listener = listener
         }
         guard let listener = self.listener else {
-            return
+            throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Failed to start XPC listener.")])
         }
 
         // launch SideStore if it's not running
@@ -163,13 +178,14 @@ class RefreshHandler: NSObject, RefreshServer {
                 throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError(format: "Failed to start extension %@. To use the Refresh All Apps shortcut, reinstall LiveContainer+SideStore with LiveProcess installed. If you use SideStore, choose \"Keep App Extensions (Use Main Profile)\". If you use Impactor, choose \"Only Register Main Bundle\". For other sideloaders, select keep all extensions, i.e. DO NOT Remove any extension.", "\(error)")])
             }
             guard let ext else {
-                return
+                throw NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Failed to start extension.")])
             }
             self.ext = ext
             
             ext.setRequestInterruptionBlock { uuid in
                 self.c?.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore quit unexpectedly")]))
                 self.c = nil
+                self.refreshSentAt = nil
                 self.sideStorePid = 0
                 self.launchContinuation = nil
             }
@@ -179,7 +195,7 @@ class RefreshHandler: NSObject, RefreshServer {
             
             try await withUnsafeThrowingContinuation { c in
                 self.launchContinuation = c
-                DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, hostDeadline.timeIntervalSinceNow)) {
                     if let c = self.launchContinuation {
                         c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore failed to start in reasonable time")]))
                         self.launchContinuation = nil
@@ -188,18 +204,22 @@ class RefreshHandler: NSObject, RefreshServer {
                 }
             }
         }
+        self.refreshSentAt = Date()
         self.client?.refreshAllApps(withIdentifier: identifier, mangledTypeName: mangledName)
         
         // The guest normally finishes well inside Shortcuts' limit, but if
         // it never calls finish (crashed, or the intent hung), do not wait
-        // forever: throw a readable error instead. 60s leaves room for the
-        // guest's own ~55s return bound.
-        try await withUnsafeThrowingContinuation { c in
+        // forever: resume early with false instead of throwing, so the
+        // shortcut returns a background-continuation dialog and the
+        // guest's armed notification reports the real outcome. Bounded
+        // by whatever is left of the 20s host budget.
+        return try await withUnsafeThrowingContinuation { c in
             self.c = c
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, hostDeadline.timeIntervalSinceNow)) {
                 if let c = self.c {
-                    c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Timed out waiting for the built-in SideStore to finish refreshing.")]))
+                    c.resume(returning: false)
                     self.c = nil
+                    self.refreshSentAt = nil
                 }
             }
         }
@@ -343,7 +363,22 @@ class RefreshHandler: NSObject, RefreshServer {
             c?.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: error]))
             c = nil
         } else {
-            c?.resume()
+            // Tell a genuine guest completion apart from the guest's
+            // early return: the guest returns early ~20s after its own
+            // perform() entry when the refresh is still running, and
+            // finish() is also how it reports a genuine completion.
+            // A finish within ~18s of sending the request is genuine
+            // (allowing ~1-2s of XPC skew against the guest's 20s
+            // deadline); anything later is the early return, and the
+            // armed notification carries the real outcome.
+            let genuinelyFinished: Bool
+            if let sentAt = refreshSentAt {
+                genuinelyFinished = Date().timeIntervalSince(sentAt) < 18
+            } else {
+                genuinelyFinished = false
+            }
+            refreshSentAt = nil
+            c?.resume(returning: genuinelyFinished)
             c = nil
         }
     }
