@@ -83,7 +83,8 @@ jobs:
           path: ${{ env.archive_path }}.xcarchive.tar
       - name: Create IPA
         run: |
-          sh .github/build_github.sh
+          # Rebuild of archive point 67: pin the run number so the stamped version is exactly 3.8.14.67.
+          GITHUB_RUN_NUMBER=67 sh .github/build_github.sh
 
       - name: Upload a Build Artifact
         uses: actions/upload-artifact@v7
@@ -134,7 +135,7 @@ jobs:
           commit_sha: ${{ env.COMMIT_SHA }}
           commit_msg: ${{ env.COMMIT_MSG }}
         run: |
-          python .github/update_json.py
+          GITHUB_RUN_NUMBER=67 python .github/update_json.py
       - name: Nightly Release
         uses: andelf/nightly-release@5834076edc55cc05975561c9722043f072ac5c26
         env:
@@ -156,7 +157,7 @@ jobs:
           commit_sha: ${{ env.COMMIT_SHA }}
           commit_msg: ${{ env.COMMIT_MSG }}
         run: |
-          python .github/update_json.py
+          GITHUB_RUN_NUMBER=67 python .github/update_json.py
       - name: Update apps.json in Release 1.0
         uses: softprops/action-gh-release@v3
         with:
