@@ -101,6 +101,18 @@
               "size": 0
             }
           ]
+        },
+        {
+          "track": "stable",
+          "releases": [
+            {
+              "version": "3.8.14.67",
+              "date": "2026-12-05T14:18:01Z",
+              "localizedDescription": "正式版 3.8.14.67：稳定版本，夜间构建为测试版。",
+              "downloadURL": "https://github.com/replycore/LiveContainer/releases/download/3.8.14.67/LiveContainer%2BSideStore.ipa",
+              "size": 24849929
+            }
+          ]
         }
       ]
     }

@@ -338,18 +338,40 @@ Nightly build from [{commit_sha}](https://github.com/LiveContainer/LiveContainer
         raise
 
 
+def _is_real_stable_release(entry):
+    """Whether a stable-channel release entry is a genuine promotion.
+
+    A real promotion points at a permanent per-version release
+    asset in this repository, with a real version number. Anything
+    else is a leftover and must not be carried over: a 0.0.0
+    placeholder, the broken 3.8.14.319 entry (its download URL
+    404s, and 319 would be offered as a "newer" version), or an
+    entry pointing at the rolling nightly asset / outside this
+    repository's releases (the nightly asset is overwritten by
+    the next build, so it is not a stable release).
+    """
+    version = entry.get("version") or ""
+    url = entry.get("downloadURL") or ""
+    if version in ("0.0.0", "3.8.14.319"):
+        return False
+    if not url.startswith(
+        "https://github.com/replycore/LiveContainer/releases/download/"
+    ):
+        return False
+    if "/releases/download/nightly/" in url:
+        return False
+    return True
+
+
 def preserved_channels(previous_app, template_app):
     """Pick the non-nightly channels that survive a regeneration.
 
     The previously published feed is the live truth and wins; the
     committed template is the fallback (first channeled build, or
-    the previous feed could not be read). The "stable" track is
-    never preserved: this fork only ships nightly, and the
-    inherited vaeann stable entry (3.8.14.319) points at a
-    download URL that 404s, so the in-app updater offers it as
-    a "newer" version (319 > 8) and the update fails with
-    "file does not exist". Drop it rather than keep offering
-    a broken build.
+    the previous feed could not be read). The stable track is
+    carried over only when it holds a real promoted release
+    (see _is_real_stable_release); broken or placeholder stable
+    entries are dropped rather than offered as updates.
     """
     picked = {}
     for source in (previous_app, template_app):
@@ -357,17 +379,19 @@ def preserved_channels(previous_app, template_app):
             continue
         for channel in source.get("releaseChannels", []):
             track = channel.get("track")
-            if not track or track in ("nightly", "stable") or track in picked:
+            if not track or track == "nightly" or track in picked:
                 continue
             releases = channel.get("releases") or []
             if not releases:
                 continue
+            if track == "stable" and not _is_real_stable_release(releases[0]):
+                continue
             picked[track] = channel
-    ordered = [picked[t] for t in ("alpha",) if t in picked]
+    ordered = [picked[t] for t in ("stable", "alpha") if t in picked]
     ordered.extend(
         channel
         for track, channel in picked.items()
-        if track not in ("alpha",)
+        if track not in ("stable", "alpha")
     )
     return ordered
 
@@ -429,6 +453,12 @@ def regenerate_ss_lc_feed(repo_url, nightly_release):
         "size": size
     }
 
+    # Top-level version / versions / downloadURL / size stay
+    # nightly on purpose: the in-app updater picks a release from
+    # releaseChannels (stable by default, nightly when beta
+    # updates are on) and only falls back to these fields when no
+    # channel has releases, so they keep describing the latest
+    # build overall.
     app["versions"] = [version_entry]
     app.update({
         "version": version,
@@ -470,9 +500,9 @@ def regenerate_ss_lc_feed(repo_url, nightly_release):
 
 
 def main():
-    # The repo this workflow runs in (Ann's fork), not upstream's:
-    # the old hardcoded value made her builds mirror upstream's
-    # releases and feed instead of her own.
+    # The repo this workflow runs in is this repository:
+    # the old hardcoded value made builds mirror another
+    # repository's releases and feed instead of this one's.
     repo_url = os.environ.get("GITHUB_REPOSITORY", "LiveContainer/LiveContainer")
     is_nightly = "NIGHTLY_LINK" in os.environ
 
