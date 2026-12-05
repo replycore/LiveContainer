@@ -8,6 +8,7 @@
 #include "../LiveContainer/LCSharedUtils.h"
 #include "XPCServer.h"
 #import <sys/sysctl.h>
+#import <sys/utsname.h>
 @import UserNotifications;
 @import UIKit;
 
@@ -138,7 +139,11 @@ static NSString* SSCombinedVersionPlainString(void)
     size_t size = 32;
     char iosBuild[32];
     sysctlbyname("kern.osversion", iosBuild, &size, NULL, 0);
-    return [NSString stringWithFormat:@"LC %@\nSS %@\niOS %@ (%s)", LCVersion, SSVersion, osVersion, iosBuild];
+
+    struct utsname systemInfo;
+    uname(&systemInfo);
+
+    return [NSString stringWithFormat:@"LC %@\nSS %@\niOS %@ (%s), %s", LCVersion, SSVersion, osVersion, iosBuild, systemInfo.machine];
 }
 
 /// The combined version string in the settings

@@ -409,7 +409,7 @@
                 });
             };
             
-            __block NSProgress *progress = [LCUtils signAppBundleWithZSign:appPathURL completionHandler:signCompletionHandler];
+            __block NSProgress *progress = [LCUtils signAppBundleWithURL:appPathURL completionHandler:signCompletionHandler];
 
             if (progress) {
                 progressHandler(progress);
