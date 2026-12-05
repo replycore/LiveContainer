@@ -195,7 +195,14 @@ class RefreshHandler: NSObject, RefreshServer {
             
             try await withUnsafeThrowingContinuation { c in
                 self.launchContinuation = c
-                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, hostDeadline.timeIntervalSinceNow)) {
+                // The cold guest launch can take longer than the 20s host
+                // budget (extension start + AppDelegate + up to 5s boot
+                // gate). Give the launch the same 300s the cellular path
+                // allows, instead of throwing at 20s and killing the
+                // guest before it can report finishedLaunching. The
+                // overall return is still bounded by hostDeadline below,
+                // so once the guest is up the host returns early.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 300) {
                     if let c = self.launchContinuation {
                         c.resume(throwing: NSError(domain: "SideStore", code: 1, userInfo: [NSLocalizedDescriptionKey: ssLocalizedError("Built-in SideStore failed to start in reasonable time")]))
                         self.launchContinuation = nil
