@@ -224,28 +224,25 @@ struct SideStoreIntentCaller {
         let _ = try await intent.perform()
     }
 
-    // Resolve and perform the Refresh All Apps intent DIRECTLY from the
-    // Swift runtime, without the private Link runner (LNAppContext).
-    // The Link runner resolves actions from the intent registry, which
-    // may have no entry for this intent on a cold guest launch, and
-    // direct resolution needs no registry entry, as the cellular
-    // workflow path already does via performCellularWorkflowIntentDirect.
-    // The intent is a ProgressReportingIntent, so progress flows from
-    // the intent's own progress via the KVO observation below.
-    func performRefreshIntentDirect(mangledTypeName: String, progressCallback: @escaping (Double) -> Void) async throws {
-        let resolvedType = try resolveType(mangledTypeName)
-        guard let intentType = resolvedType as? any ProgressReportingIntent.Type else {
-            throw SideStoreIntentError.typeIsNotAppIntent(mangledTypeName)
-        }
-
-        let intent = intentType.init()
-        let observation = intent.progress.observe(\.fractionCompleted, options: [.new]) { _, change in
-            if let fraction = change.newValue {
-                progressCallback(fraction)
+    // call this when no IntentContext exists (when sidestore is loaded in LiveProcess)
+    func callRefreshIntent2(identifier: String, mangledTypeName: String, progressCallback: (Progress)->Void ) async throws {
+        try await withUnsafeThrowingContinuation { (c: UnsafeContinuation<(), any Error>) in
+            let parent = PrivateIntentRunner.run(
+                        identifier: identifier,
+                        mangledTypeName: mangledTypeName
+                    ) { result, error in
+                        print("performAction result=\(String(describing: result)), " +
+                              "error=\(String(describing: error))")
+                        if let error {
+                            c.resume(throwing: error)
+                        } else {
+                            c.resume()
+                        }
+                    }
+            if let parent {
+                progressCallback(parent)
             }
         }
-        defer { observation.invalidate() }
-        let _ = try await intent.perform()
     }
 }
 
@@ -261,8 +258,10 @@ struct SideStoreIntentCaller {
     // then read the result note the intent left in the shared container
     // (same process, so containerURL resolves exactly like SideStore's
     // own altstoreSharedDirectory) and report the fields back over XPC.
-    // Both paths now use direct resolution; progress flows from the
-    // intent's own progress (see performRefreshIntentDirect).
+    // The Refresh All Apps path (performRefreshForReal) still uses the
+    // Link runner: that intent is a ProgressReportingIntent and needs
+    // the Link machinery for progress reporting, and it is NOT stripped
+    // from the metadata.
     @objc(performCellularWorkflowForRealWithIdentifier:mangledTypeName:continuation:nonce:server:)
     func performCellularWorkflowForReal(identifier: String, mangledTypeName: String, continuation: String, nonce: String, server: any RefreshServer) {
         Task {
@@ -292,12 +291,15 @@ struct SideStoreIntentCaller {
     func performRefreshForReal(identifier: String, mangledTypeName: String, server: any RefreshServer) {
         Task {
             do {
-                // identifier is kept for the XPC interface; resolution is
-                // by mangled type name only.
-                _ = identifier
-                try await SideStoreIntentCaller.shared.performRefreshIntentDirect(mangledTypeName: mangledTypeName) { fraction in
-                    server.updateProgress(fraction)
+                var obs: NSKeyValueObservation? = nil
+                try await SideStoreIntentCaller.shared.callRefreshIntent2(identifier: identifier, mangledTypeName: mangledTypeName) { progress in
+                    obs = progress.observe(\.fractionCompleted, options: [.new]) { progress, change in
+                        if let newValue = change.newValue {
+                            server.updateProgress(newValue)
+                        }
+                    }
                 }
+                obs?.invalidate()
                 server.finish(nil)
             } catch {
                 server.finish(error.localizedDescription)
