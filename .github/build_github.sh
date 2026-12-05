@@ -36,11 +36,9 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:2:CFBundleURLSchemes:0 string sidestore-com.kdt.livecontainer" ./Payload/LiveContainer.app/Info.plist
 
 /usr/libexec/PlistBuddy -c "Add :INIntentsSupported array" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :INIntentsSupported:0 string RefreshAllIntent" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :INIntentsSupported:1 string ViewAppIntent" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :INIntentsSupported:0 string ViewAppIntent" ./Payload/LiveContainer.app/Info.plist
 /usr/libexec/PlistBuddy -c "Add :NSUserActivityTypes array" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :NSUserActivityTypes:0 string RefreshAllIntent" ./Payload/LiveContainer.app/Info.plist
-/usr/libexec/PlistBuddy -c "Add :NSUserActivityTypes:1 string ViewAppIntent" ./Payload/LiveContainer.app/Info.plist
+/usr/libexec/PlistBuddy -c "Add :NSUserActivityTypes:0 string ViewAppIntent" ./Payload/LiveContainer.app/Info.plist
 
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:Type string PSToggleSwitchSpecifier" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:Title string Open SideStore" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
@@ -48,9 +46,9 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.59 from commit 3aafe995 (Refresh All Apps posts
-# its completion notification even on a fast refresh; minimuxer
-# 9246728 unchanged); the .64 build used 0.7.0.58 from 4f9ae315).
+# currently 0.7.0.60 from commit 3af49b38 (workflow-channel Wi-Fi
+# renewal action; minimuxer 9246728 unchanged); the .59 build used
+# 0.7.0.59 from 3aafe995).
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp

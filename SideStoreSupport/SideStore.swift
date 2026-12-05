@@ -48,12 +48,14 @@ public struct RefreshAllAppsWidgetIntent: AppIntent, ProgressReportingIntent
 
 // MARK: - 蜂窝续签工作流代理口
 //
-// 注意：Refresh All Apps 的代理口不在这里。它由主应用二进制自己声明
-// （LiveContainer/CellularWorkflowIntents.swift），主应用的 AppIntents
-// 花名册才登记得到。框架里的同名声明会和客体（SideStoreApp.framework）
-// 的同名注册重复，快捷指令冷启动时解析到客体那份、框架未加载就报
-// ActionNotFound（见 strip_ss_workflow_intents.py）。这里只留
-// RefreshAllAppsWidgetIntent（小组件用）。
+// 注意：Refresh All Apps 的代理口不在这里，也不在主应用里了。
+// 主应用不再代理 Refresh All Apps：guest 侧的 RefreshAllIntent
+// 只在客体（SideStoreApp.framework）里注册一次、独立提供，
+// 主应用的 Info.plist 也不再声明它（见 .github/build_github.sh）。
+// Wi-Fi 续签走工作流通道：主应用里的 RefreshAllAppsWorkflowIntent
+// 代理口（LiveContainer/CellularWorkflowIntents.swift）经本文件
+// 的 performCellularWorkflowIntent 转发到 guest 侧同名真口。
+// 这里只留 RefreshAllAppsWidgetIntent（小组件用）。
 // SS 侧四个真口在 SS 仓库实现（CellularRenewalWorkflowIntents.swift），
 // 二合一里快捷指令看不见它们，所以 LC 名下摆四个同名代理口转发：
 // 入场券（continuation）经 XPC 控制通道带进 guest，结果纸条由 guest

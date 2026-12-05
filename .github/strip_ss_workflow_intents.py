@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Strip the cellular-workflow intents and Refresh All Apps from the
-bundled SideStore's AppIntents metadata during combined-build assembly.
+"""Strip the workflow-channel intents (three cellular + Wi-Fi renewal)
+from the bundled SideStore's AppIntents metadata during combined-build
+assembly.
 
 Why: the combined app registers these intents twice -- the
 LiveContainer app itself declares proxy intents (module
@@ -31,10 +32,17 @@ combined package, at assembly time.
 The guest-side XPC re-entry resolves the real intent types by
 mangled name at runtime and does not consult this metadata, and
 the takeover path goes through the proxy's in-process branch, so
-neither is affected by the removal. The Refresh All Apps proxy
-itself lives in the main app binary (LiveContainer/
-CellularWorkflowIntents.swift), so it is in the app-root metadata
-and is resolvable cold.
+neither is affected by the removal. The four workflow proxies
+themselves live in the main app binary (LiveContainer/
+CellularWorkflowIntents.swift), so they are in the app-root metadata
+and are resolvable cold.
+
+Refresh All Apps is NOT stripped anymore: the main app no longer
+proxies it, so the guest copy is the only registration (it keeps
+working once the guest has run, and fails cold by design -- Wi-Fi
+renewal should use the workflow-channel proxy instead). The guest's
+RefreshAllAppsWidgetIntent is left alone: it is the widget's action,
+not the shortcut's.
 
 Fails the build loudly if any expected entry is missing, so a
 future SideStore metadata change cannot silently ship unstripped.
@@ -47,21 +55,19 @@ WORKFLOW_ACTIONS = [
     "BeginCellularRenewalWorkflowIntent",
     "ContinueCellularRenewalWorkflowIntent",
     "FinishCellularRenewalWorkflowIntent",
+    # Wi-Fi 续签：与上面三条蜂窝口同一条转发通道，主应用里有
+    # 同名代理口（LiveContainer/CellularWorkflowIntents.swift），
+    # 客体那份去掉后只剩主应用一份注册，冷启动可解析。
+    "RefreshAllAppsWorkflowIntent",
 ]
-# Refresh All Apps: same double-registration as the workflow intents
-# (host proxy in the main app binary + guest copy in
-# SideStoreApp.framework). The guest copy carries the AppShortcuts
-# phrases, so Shortcuts resolves to it and fails cold with
-# ActionNotFound; stripping it leaves the main-app proxy as the only
-# registration. The guest's RefreshAllAppsWidgetIntent is left alone:
-# it is the widget's action, not the shortcut's.
-REFRESH_ACTIONS = [
-    "RefreshAllIntent",
-]
+# Refresh All Apps 不再剥离：主应用已不再代理它，客体那份是
+# 唯一注册（独立提供），剥掉就没了。客体的
+# RefreshAllAppsWidgetIntent 也照旧留下：它是小组件的动作，
+# 不是快捷指令的。
 WORKFLOW_ENTITIES = ["CellularRenewalWorkflowStep"]
 WORKFLOW_QUERIES = ["CellularRenewalWorkflowStepQuery"]
 
-STRIPPED_ACTIONS = WORKFLOW_ACTIONS + REFRESH_ACTIONS
+STRIPPED_ACTIONS = WORKFLOW_ACTIONS
 
 
 def main() -> int:

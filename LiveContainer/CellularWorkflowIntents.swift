@@ -2,7 +2,8 @@
 //  CellularWorkflowIntents.swift
 //  LiveContainer
 //
-//  蜂窝续签工作流的 LC 侧「露面层」：纸条实体 + 三个代理口。
+//  蜂窝续签工作流的 LC 侧「露面层」：纸条实体 + 三个蜂窝代理口
+//  + 一个 Wi-Fi 续签代理口（走同一条转发通道）。
 //
 //  为什么这份声明必须住在主应用 target（2026-12-03 搬家）：它们原
 //  先住在 SideStoreSupport 框架里，326 包实测——框架自己的
@@ -109,7 +110,7 @@ struct LCCellularRenewalWorkflowStepQuery: EntityQuery
     }
 }
 
-// MARK: - 三个代理口（转发到 guest 侧的 SS 真口）
+// MARK: - 四个代理口（转发到 guest 侧的 SS 真口）
 
 /// 转发超时在 RefreshHandler 里以 domain "SideStore" / code 2 报错。
 private func isCellularWorkflowTimeout(_ error: Error) -> Bool {
@@ -219,50 +220,33 @@ struct FinishCellularRenewalWorkflowIntent: AppIntent
     }
 }
 
-// MARK: - Refresh All Apps 代理口（住在主应用二进制里）
+// MARK: - Wi-Fi 续签代理口（走蜂窝工作流同款通道）
 //
-// 为什么必须住在主应用 target（2026-12-05 搬家）：它原先住在
-// SideStoreSupport 框架里，客体（SideStoreApp.framework）里还有一份
-// 同名注册（intentClassName 都是 "RefreshAllIntent"，且客体那份带
-// AppShortcuts 短语）。两份都在时，快捷指令解析到客体那份；客体
-// 框架只在 LiveProcess 客体跑起来后才加载，冷启动（应用被杀掉）时
-// 框架未加载，解析立刻失败报 ActionNotFound——3.8.14.55/.56 实测：
-// 杀后台跑 Refresh All Apps 在开始执行时就报 app 错误，刷新记录里
-// 连那次的记录都没有（客体根本没跑起来），而后台（已运行）正常，
-// 蜂窝那三条（单注册、主应用）冷启动正常。.56 把宿主等客体启动
-// 从 20 秒改成 300 秒没用，因为失败在调用解析那一刻、不是等超时。
-// 搬家后主应用元数据必然收录它，客体那份由 strip 脚本在组装时去掉
-// （见 .github/strip_ss_workflow_intents.py），只剩这一份注册，冷
-// 启动解析落到主应用，performIntentRefresh 再经 RefreshHandler
-// 把调用经 XPC 转给客体。已搭好的指令不需要重搭（指令文件里不存
-// 类型名，靠 intentClassName "RefreshAllIntent" 认）；蜂窝那三条
-// 搬家时已验证过这一点。perform() 与原来框架里的版本一字不差。
+// 与上面三个蜂窝代理口同一条路：performCellularWorkflowIntent
+// → runCellularWorkflow → XPC → guest 侧真口，120 秒看门狗兜底。
+// 正常两三个应用的 Wi-Fi 刷新远不到 120 秒；万一管线超时，LC
+// 侧抛错、guest 侧仍会跑完并发成败通知（与蜂窝那三条同口径）。
+// 计数不要：guest 的结果纸条不带回宿主，对话框只报完成。
+// 旧的 Refresh All Apps 主应用代理口已删除：guest 侧的
+// RefreshAllIntent 现在只在客体里注册一次，独立提供；Wi-Fi
+// 续签请用这个口（快捷指令里搜「开始Wi-Fi续签」）。
 @available(iOS 17.0, *)
-public struct RefreshAllAppsIntent: AppIntent, CustomIntentMigratedAppIntent, PredictableIntent, ProgressReportingIntent, ForegroundContinuableIntent
+struct RefreshAllAppsWorkflowIntent: AppIntent
 {
-    public static let intentClassName = "RefreshAllIntent"
+    static var title: LocalizedStringResource = "开始Wi-Fi续签"
+    static var description = IntentDescription("刷新你侧载的应用，防止它们过期。走蜂窝续签工作流同款通道，冷启动可用。")
+    static var openAppWhenRun = false
 
-    public static var title: LocalizedStringResource = "Refresh All Apps"
-    public static var description = IntentDescription("Refreshes your sideloaded apps to prevent them from expiring.")
-
-    public init() {}
-
-    public static var parameterSummary: some ParameterSummary {
-        Summary("Refresh All Apps")
-    }
-
-    public static var predictionConfiguration: some IntentPredictionConfiguration {
-        IntentPrediction {
-            DisplayRepresentation(
-                title: "Refresh All Apps",
-                subtitle: ""
-            )
-        }
-    }
-
-    public func perform() async throws -> some IntentResult & ProvidesDialog
+    func perform() async throws -> some IntentResult & ProvidesDialog
     {
-        let finished = try await performIntentRefresh(identifier: "RefreshAllIntent", mangledTypeName: "9SideStore20RefreshAllAppsIntentV", intentProgress: progress)
-        return .result(dialog: finished ? "All apps have been refreshed." : "Refresh continues in the background.")
+        do {
+            _ = try await performCellularWorkflowIntent(identifier: "RefreshAllAppsWorkflowIntent", mangledTypeName: "9SideStore28RefreshAllAppsWorkflowIntentV", continuation: "")
+            return .result(dialog: "已完成 Wi-Fi 续签。")
+        } catch {
+            if isCellularWorkflowTimeout(error) {
+                throw NSError(domain: "SideStore", code: 2, userInfo: [NSLocalizedDescriptionKey: "Wi-Fi续签超时：内置 SideStore 未在合理时间内完成刷新。"])
+            }
+            throw error
+        }
     }
 }
