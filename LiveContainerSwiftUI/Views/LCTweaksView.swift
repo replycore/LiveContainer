@@ -397,19 +397,40 @@ struct LCTweakFolderView : View {
         }
     }
 
+    /// Distance from a body text line's baseline up to the
+    /// centre of the line — the point a Label centres its
+    /// icon on. Derived from the live body font metrics, so
+    /// it follows Dynamic Type instead of hard-coding a
+    /// point size.
+    private static var bodyLineCentreAboveBaseline: CGFloat {
+        let body = UIFont.preferredFont(forTextStyle: .body)
+        // descender is negative, so this is (ascent − descent) / 2.
+        return (body.ascender + body.descender) / 2
+    }
+
     /// The mark itself: seal icon + Signed / Unsigned.
-    /// The seal icon is body-sized (17pt) so it sits on the
-    /// same baseline and at the same visual size as the
-    /// file/folder icon in the Label next to it; only the
-    /// text stays caption2. Previously the whole HStack
-    /// inherited caption2, so the seal rendered at ~11pt
-    /// against the Label's ~17pt icon and the row looked
-    /// unaligned. The row HStack is vertically centred, so
-    /// with both icons at 17pt their centres line up.
+    /// The seal icon is body-sized (17pt) so it sits at the
+    /// same visual size as the file/folder icon in the Label
+    /// next to it; only the text stays caption2. The inner
+    /// HStack is aligned on .firstTextBaseline, so the mark's
+    /// caption2 text and the Label's body filename share one
+    /// baseline. A smaller font's baseline otherwise sits
+    /// higher when both lines are vertically centred, because
+    /// a line's baseline is (ascender + descender) / 2 below
+    /// its centre and that distance grows with the font size
+    /// — which is why the row still looked crooked after the
+    /// .85 fix: the icons matched, the texts did not. The seal
+    /// is centred on the body line's centre with an alignment
+    /// guide, so it sits exactly where the Label's file icon
+    /// sits. The row HStack stays vertically centred, so the
+    /// Toggle and the folder chevron are unaffected.
     private func signMarkLabel(signed: Bool) -> some View {
-        HStack(spacing: 2) {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
             Image(systemName: signed ? "checkmark.seal.fill" : "xmark.seal.fill")
                 .font(.system(size: 17))
+                .alignmentGuide(.firstTextBaseline) { dimensions in
+                    dimensions.height / 2 + Self.bodyLineCentreAboveBaseline
+                }
             Text(signed ? "lc.tweakView.signed".loc : "lc.tweakView.unsigned".loc)
                 .font(.caption2.weight(.semibold))
         }
