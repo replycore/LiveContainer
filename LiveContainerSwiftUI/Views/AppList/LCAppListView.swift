@@ -990,6 +990,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         downloadHelper.downloadName = fileUrl.lastPathComponent
         downloadHelper.downloadIconURL = nil
         downloadHelper.isInstallingPhase = true
+        // The install % restarts at 0 for this job (installIpaFile
+        // resets it too, but only after the beginImport copy
+        // below): while the file is being imported the circle
+        // shows "importing", not the previous job's 100%.
+        downloadHelper.installProgressPercentage = 0.0
         // Keep a copy in the downloads library (Ann 2026-11-24):
         // imports used to be deleted after install, so a package
         // could only ever be installed once. A file that already
@@ -1601,9 +1606,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             // — unless package keeping is off (Ann 2026-11-27).
             let importStore = LCDownloadStore.shared
             let importInStore = installUrl.standardizedFileURL.path.hasPrefix(importStore.folderURL.standardizedFileURL.path + "/")
+            // Install phase starts before the import copy (not
+            // after): while beginImport copies the file the
+            // circle shows "importing" instead of the gap label,
+            // and the install % restarts at 0 for this job.
+            downloadHelper.isInstallingPhase = true
+            downloadHelper.installProgressPercentage = 0.0
             let importRecord = importInStore || !saveDownloadedPackages ? nil : importStore.beginImport(sourceFileURL: installUrl)
             do {
-                downloadHelper.isInstallingPhase = true
                 try await installIpaFile(installUrl)
                 if let importRecord {
                     finalizeDownloadRecord(importRecord)

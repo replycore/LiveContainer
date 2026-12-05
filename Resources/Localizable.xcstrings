@@ -15953,6 +15953,23 @@
         }
       }
     },
+    "lc.download.fetching" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fetching"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取中"
+          }
+        }
+      }
+    },
     "lc.download.paused" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15995,6 +16012,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在安裝"
+          }
+        }
+      }
+    },
+    "lc.download.importing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入中"
           }
         }
       }
@@ -37307,6 +37341,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已签名"
+          }
+        }
+      }
+    },
+    "lc.tweakView.unsigned" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unsigned"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未签名"
           }
         }
       }

@@ -46,6 +46,49 @@ public final class DownloadHelper : NSObject, ObservableObject {
     /// here from the app list's view state so the capsule reads
     /// the same value the installer writes).
     @Published var installProgressPercentage : Float = 0.0
+    /// Unfinished install jobs, current job included. The queue
+    /// processor keeps queuedInstallCount at the jobs still
+    /// waiting (the running job was removed from the queue when
+    /// it started), so remaining is waiting + 1 while a job is
+    /// running; 0 when nothing is running (no download, no
+    /// session). The circle's badge reads this.
+    var remainingTasks: Int {
+        guard isDownloading || isInstallSessionActive else { return 0 }
+        return queuedInstallCount + 1
+    }
+    /// Centre label for the circle / pill when no percentage is
+    /// available, derived from the queue's real state — never a
+    /// bare arrow:
+    /// - downloading with no total yet ("fetching"):
+    ///   download(url:to:) has started the URLSessionDownloadTask,
+    ///   but didWriteData hasn't delivered a total (or the server
+    ///   never sends one). This is the gap between one job's
+    ///   download finishing and the next job's transfer producing
+    ///   its first bytes.
+    /// - installing with no progress reported yet ("importing"):
+    ///   isInstallingPhase is set and installIpaFile hasn't
+    ///   reported anything — still in beginImport's library copy,
+    ///   or in install setup before the decompress Progress first
+    ///   fires. installProgressPercentage is reset to 0 when the
+    ///   phase starts, so 0 here means "not started reporting",
+    ///   not "stale from the previous job".
+    /// - session active but neither downloading nor installing
+    ///   ("fetching"): between jobs — the processor has taken the
+    ///   next job and is preparing its download (beginDownload),
+    ///   but the transfer hasn't started yet.
+    /// nil when a percentage should be shown instead.
+    var pendingPhaseLabel: String? {
+        if isDownloading {
+            return totalSize > 0 ? nil : "lc.download.fetching".loc
+        }
+        if isInstallingPhase {
+            return installProgressPercentage > 0 ? nil : "lc.download.importing".loc
+        }
+        if isInstallSessionActive {
+            return "lc.download.fetching".loc
+        }
+        return nil
+    }
     /// Success card shown in the capsule's place when an install
     /// session ends (Ann 2026-11-24): set by the app list's
     /// session report, cleared by the capsule modifier after a
@@ -601,17 +644,21 @@ struct DownloadPillContent: View {
 
             // % (the old status line folded in): the current
             // phase's percentage, bold, so the pill still shows
-            // the number without a separate status row.
-            if hasKnownProgress {
+            // the number without a separate status row — or the
+            // queue's phase while no % exists yet (same label
+            // as the circle), never a bare arrow.
+            if let phaseLabel = helper.pendingPhaseLabel {
+                Text(phaseLabel)
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else {
                 Text("\(Int(currentProgress * 100))%")
                     .font(.caption)
                     .fontWeight(.bold)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-            } else {
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
             }
 
             if helper.isDownloading {
@@ -652,15 +699,6 @@ struct DownloadPillContent: View {
             return min(max(helper.downloadProgress, 0), 1)
         }
         return min(max(helper.installProgressPercentage, 0), 1)
-    }
-
-    /// False while downloading with no known total: there is
-    /// no % yet (the pill shows the down arrow instead).
-    private var hasKnownProgress: Bool {
-        if helper.isDownloading {
-            return helper.totalSize > 0
-        }
-        return true
     }
 
     func cancelDownload() {
@@ -908,11 +946,33 @@ struct DownloadProgressControl: View {
         .frame(width: isExpanded ? pillWidth : Self.diameter, height: Self.diameter)
         .clipShape(Capsule())
         .animation(.easeInOut(duration: 0.25), value: isExpanded)
+        // Remaining-task badge on the circle's top-trailing
+        // corner, half outside so it reads as a badge, not
+        // part of the ring — and still visible in the
+        // edge-snapped %-only form (the corner it sits on
+        // stays on screen). Hidden while expanded: the pill's
+        // trailing end holds the pause / X buttons, and the
+        // count belongs to the collapsed circle. Never
+        // intercepts touches.
+        .overlay(alignment: .topTrailing) {
+            if !isExpanded, helper.remainingTasks > 0 {
+                Text("\(helper.remainingTasks)")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 4)
+                    .frame(minWidth: 16, minHeight: 16)
+                    .background(Capsule().fill(Color.red))
+                    .offset(x: 2, y: -5)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private var circleContent: some View {
         ZStack {
-            // Progress ring around the number.
+            // Progress ring around the number. Only while a %
+            // is actually shown — a stale ring (the previous
+            // job's 100%) must not frame a phase label.
             if hasKnownProgress {
                 Circle()
                     .stroke(Color(UIColor.tertiarySystemFill), lineWidth: 3)
@@ -923,19 +983,21 @@ struct DownloadProgressControl: View {
                     .rotationEffect(.degrees(-90))
                     .padding(2)
             }
-            if hasKnownProgress {
+            if let phaseLabel = helper.pendingPhaseLabel {
+                // No % to show yet (fetching the next item, or
+                // importing the current one): the queue's phase
+                // instead of the old bare download arrow.
+                Text(phaseLabel)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+            } else {
                 Text("\(Int(currentProgress * 100))%")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.primary)
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)
-            } else {
-                // Downloading with an unknown total (the old
-                // banner's indeterminate bar): there is no %
-                // to show yet.
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -952,13 +1014,11 @@ struct DownloadProgressControl: View {
         return min(max(helper.installProgressPercentage, 0), 1)
     }
 
-    /// False while downloading with no known total: there is
-    /// no % yet (the pill shows the indeterminate bar).
+    /// True only while a percentage is actually shown: the
+    /// ring and the % are drawn together, and both give way to
+    /// the phase label in the gaps (see pendingPhaseLabel).
     private var hasKnownProgress: Bool {
-        if helper.isDownloading {
-            return helper.totalSize > 0
-        }
-        return true
+        helper.pendingPhaseLabel == nil
     }
 }
 
