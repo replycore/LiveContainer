@@ -398,12 +398,21 @@ struct LCTweakFolderView : View {
     }
 
     /// The mark itself: seal icon + Signed / Unsigned.
+    /// The seal icon is body-sized (17pt) so it sits on the
+    /// same baseline and at the same visual size as the
+    /// file/folder icon in the Label next to it; only the
+    /// text stays caption2. Previously the whole HStack
+    /// inherited caption2, so the seal rendered at ~11pt
+    /// against the Label's ~17pt icon and the row looked
+    /// unaligned. The row HStack is vertically centred, so
+    /// with both icons at 17pt their centres line up.
     private func signMarkLabel(signed: Bool) -> some View {
         HStack(spacing: 2) {
             Image(systemName: signed ? "checkmark.seal.fill" : "xmark.seal.fill")
+                .font(.system(size: 17))
             Text(signed ? "lc.tweakView.signed".loc : "lc.tweakView.unsigned".loc)
+                .font(.caption2.weight(.semibold))
         }
-        .font(.caption2.weight(.semibold))
         .foregroundColor(signed ? .green : .orange)
     }
 
