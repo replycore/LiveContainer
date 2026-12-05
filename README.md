@@ -11,6 +11,8 @@
 
 Crowdin Project: [![Crowdin](https://badges.crowdin.net/livecontainer/localized.svg)](https://crowdin.com/project/livecontainer) &nbsp;| &nbsp; Documentation:[livecontainer.github.io](https://livecontainer.github.io/docs/intro)
 
+> **Note:** This is a personal-use fork, further modified from vaeann's modified version of LiveContainer. It is maintained for personal use only and is not affiliated with or endorsed by the upstream project.
+
 # LiveContainer
 
 - LiveContainer is an app launcher (not emulator or hypervisor) that allows you to run iOS apps inside it.
