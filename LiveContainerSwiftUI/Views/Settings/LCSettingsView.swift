@@ -79,6 +79,11 @@ struct LCSettingsView: View {
     @AppStorage("LCSaveDownloadedPackages") var saveDownloadedPackages = true
     @AppStorage("LCDownloadsPageEnabled") var downloadsPageEnabled = true
 
+    // 打开 LC 时自动续签（默认关）：开关 + 间隔天数（1–6 天，
+    // 默认 6 天）。与引擎（LCAutoRefresh）同一份共享默认值。
+    @AppStorage("LCAutoRefreshEnabled", store: LCUtils.appGroupUserDefault) var autoRefreshEnabled = false
+    @AppStorage("LCAutoRefreshIntervalDays", store: LCUtils.appGroupUserDefault) var autoRefreshIntervalDays = 6
+
     @State private var isViewAppeared = false
     
     let storeName = LCUtils.getStoreName()
@@ -129,6 +134,24 @@ struct LCSettingsView: View {
                     } footer: {
                         Text("lc.settings.jitLessDesc".loc)
                     }
+                }
+                // 打开 LC 时自动续签：开关 + 间隔天数（1–6 天，默认
+                // 6 天）。打开 LC 且距上次自动续签成功满 N 天时，
+                // 经工作流通道直接跑一次客容器 SS 的全部刷新，不打
+                // 开 SS 界面，不用快捷指令。
+                Section {
+                    Toggle(isOn: $autoRefreshEnabled) {
+                        Text("lc.settings.autoRefresh".loc)
+                    }
+                    if autoRefreshEnabled {
+                        Stepper(value: $autoRefreshIntervalDays, in: 1...6) {
+                            Text("lc.settings.autoRefreshInterval %lld".localizeWithFormat(autoRefreshIntervalDays))
+                        }
+                    }
+                } header: {
+                    Text("lc.settings.autoRefreshTitle".loc)
+                } footer: {
+                    Text("lc.settings.autoRefreshDesc".loc)
                 }
                 // Background & Multitasking (Ann 2026-11-27):
                 // Multiple LiveContainers, Multitask and

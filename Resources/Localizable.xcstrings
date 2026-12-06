@@ -22018,6 +22018,91 @@
         }
       }
     },
+    "lc.settings.autoRefresh" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-renew when opening LiveContainer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 LiveContainer 时自动续签"
+          }
+        }
+      }
+    },
+    "lc.settings.autoRefreshDesc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When LiveContainer is opened and it has been N days since the last automatic renewal, SideStore refreshes your apps once in the background. No need to open SideStore or run a shortcut. It never switches to Shortcuts on its own: on cellular without Silent Cellular Refresh and no reachable override, that round is skipped and a toast is shown."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 LiveContainer 且距离上次自动续签已满 N 天时，后台自动续签一次，无需打开 SideStore 或运行快捷指令。自动续签绝不会自己跳转快捷指令：蜂窝数据下未开静默刷新且无可用覆盖时，本次跳过并弹出提示。"
+          }
+        }
+      }
+    },
+    "lc.settings.autoRefreshInterval %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renew every %lld days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每 %lld 天续签一次"
+          }
+        }
+      }
+    },
+    "lc.settings.autoRefreshSkippedJumps" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-renewal skipped: cellular with Silent off — please refresh manually"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动续签已跳过：蜂窝数据且静默刷新关闭，请手动刷新"
+          }
+        }
+      }
+    },
+    "lc.settings.autoRefreshTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto Renewal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动续签"
+          }
+        }
+      }
+    },
     "lc.settings.bottomWindowBar" : {
       "extractionState" : "stale",
       "localizations" : {

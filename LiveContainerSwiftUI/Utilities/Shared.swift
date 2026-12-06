@@ -314,6 +314,9 @@ extension NSNotification {
     static let OpenInstalledAppNotification = Notification.Name.init("OpenInstalledAppNotification")
     static let MultitaskRunningAppsChanged = Notification.Name.init("MultitaskRunningAppsChanged")
     static let MultitaskCloseWindowRequested = Notification.Name.init("MultitaskCloseWindowRequested")
+    /// 自动续签因会走数据切换而整轮跳过时，LCAutoRefresh 发给应用
+    /// 列表的提示：LCAppListView 在顶部弹一条浮动提醒（点一下消失）。
+    static let LCAutoRefreshSkippedNotification = Notification.Name.init("LCAutoRefreshSkippedNotification")
 }
 
 public enum LCTabIdentifier: Hashable {

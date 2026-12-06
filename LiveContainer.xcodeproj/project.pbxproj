@@ -43,6 +43,13 @@
 			remoteGlobalIDString = 173545A72E2C7913001B3B4C;
 			remoteInfo = SideStoreSupport;
 		};
+		2F8A1B3C4D5E6F708192A3B4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 17DCE9952C7067EC00731D42 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 173545A72E2C7913001B3B4C;
+			remoteInfo = SideStoreSupport;
+		};
 		174140F92D9C1EDA00F3F928 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 17DCE9952C7067EC00731D42 /* Project object */;
@@ -301,6 +308,7 @@
 				17FCB2D22F1B26B90070E560 /* SwiftASN1 in Frameworks */,
 				E16D95752E1CD2B90068EB63 /* LiveContainerShared.framework in Frameworks */,
 				174140D62D9C176F00F3F928 /* libarchive.tbd in Frameworks */,
+				4DBB43EEFC3AD7ED9A5B49AC /* SideStoreSupport.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -509,6 +517,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				2F8A1B3C4D5E6F708192A3B5 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				17413FB62D9C0BAE00F3F928 /* LiveContainerSwiftUI */,
@@ -942,6 +951,11 @@
 			isa = PBXTargetDependency;
 			target = 173545A72E2C7913001B3B4C /* SideStoreSupport */;
 			targetProxy = 173545AC2E2C7913001B3B4C /* PBXContainerItemProxy */;
+		};
+		2F8A1B3C4D5E6F708192A3B5 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 173545A72E2C7913001B3B4C /* SideStoreSupport */;
+			targetProxy = 2F8A1B3C4D5E6F708192A3B4 /* PBXContainerItemProxy */;
 		};
 		174140FA2D9C1EDA00F3F928 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;

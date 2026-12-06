@@ -141,6 +141,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var lastInstalledName: String? = nil
     @State var batchSummaryShow = false
     @State var batchSummaryText = ""
+    // 自动续签跳过时的浮动提醒（蜂窝 + 静默关，会走数据切换）：
+    // 与来源页的提醒条同款（LCSourceToastView，黄色警告），点一下
+    // 消失；每次跳过只弹一次，由 LCAutoRefresh 的通知触发。
+    @State private var autoRefreshSkippedToast: LCSourceToastData?
     @State var isInstallQueueRunning = false
     // when true, the next install silently replaces the same-bundle app
     // instead of asking which bundle to replace
@@ -631,10 +635,40 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { await launchAppWithBundleId(bundleId: bundleID, container: nil) }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.LCAutoRefreshSkippedNotification)) { _ in
+            // 自动续签跳过（这次会走数据切换）：顶部弹一条浮动提醒，
+            // 点一下消失；只弹这一次，不发系统通知、不弹窗。
+            showAutoRefreshSkippedToast()
+        }
         .searchable(text: $searchContext.query)
+        .overlay(alignment: .top) {
+            if let autoRefreshSkippedToast {
+                LCSourceToastView(toast: autoRefreshSkippedToast) {
+                    dismissAutoRefreshSkippedToast()
+                }
+                .padding(.top, 6)
+                // 点整条提醒即消失（这条没有 Undo 按钮）。
+                .onTapGesture { dismissAutoRefreshSkippedToast() }
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(1)
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: autoRefreshSkippedToast?.id)
 
     }
-    
+
+    // MARK: - 自动续签跳过提醒
+
+    /// 弹一次跳过提醒：黄色警告款，单行文案；不自动消失，点一下
+    /// 才消失（来源页的提醒条是 3 秒自消，这条按用户要求留到点掉）。
+    private func showAutoRefreshSkippedToast() {
+        autoRefreshSkippedToast = LCSourceToastData(kind: .warning, message: "lc.settings.autoRefreshSkippedJumps".loc, undo: nil)
+    }
+
+    private func dismissAutoRefreshSkippedToast() {
+        autoRefreshSkippedToast = nil
+    }
+
     var JITEnablingModal : some View {
         NavigationView {
             ScrollViewReader { proxy in

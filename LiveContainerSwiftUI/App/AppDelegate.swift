@@ -83,6 +83,14 @@ import UserNotifications
         // center delegate while it runs; re-assert ours when LC comes
         // back so renewal-notification taps keep opening the guest.
         UNUserNotificationCenter.current().delegate = self
+
+        // 打开 LC 时自动续签（开关默认关，见 LCAutoRefresh）：到间隔
+        // 就经工作流通道跑一次客容器 SS 的全部刷新。检查本身是轻量
+        // 的（读几个共享默认值），刷新在后台任务里跑，不阻塞启动；
+        // 冷启动与回到前台都会经过这里，间隔与失败退避由引擎节流。
+        if #available(iOS 17.0, *) {
+            Task { await LCAutoRefresh.checkAndRefreshIfNeeded() }
+        }
     }
 }
 
