@@ -22041,13 +22041,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When LiveContainer is opened and it has been N days since the last automatic renewal, SideStore refreshes your apps once in the background. No need to open SideStore or run a shortcut. It never switches to Shortcuts on its own: on cellular without Silent Cellular Refresh and no reachable override, that round is skipped and a toast is shown."
+            "value" : "When LiveContainer is opened and it has been N days since the last auto-renewal, it renews once in the background — no need to open SideStore or run a shortcut. To allow auto-renewal over cellular data, turn on Silent Cellular Refresh in SideStore's User Customizations."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开 LiveContainer 且距离上次自动续签已满 N 天时，后台自动续签一次，无需打开 SideStore 或运行快捷指令。自动续签绝不会自己跳转快捷指令：蜂窝数据下未开静默刷新且无可用覆盖时，本次跳过并弹出提示。"
+            "value" : "打开 LiveContainer 且距离上次自动续签已满N天时，后台自动续签一次，无需打开 SideStore 或运行快捷指令。若要蜂窝数据下自动续签请在SideStore的用户自定义中打开静默蜂窝数据刷新。"
           }
         }
       }
