@@ -48,6 +48,112 @@ def get_file_size(url):
         print(f"Error getting file size: {e}")
         return 194586
 
+def _release_version(latest_release, info_plist):
+    """Version string for a release.
+
+    Prefer the release tag: this fork's releases are four-part
+    build versions (e.g. 3.8.15.97) and the tag is the version
+    users see. Fall back to the three-part version in Info.plist
+    when the tag is not a version (e.g. "nightly"). Using the
+    Info.plist version alone would map every 3.8.15.x build to
+    "3.8.15", so the source version would never advance.
+    """
+    tag = (latest_release or {}).get("tag_name") or ""
+    if re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", tag):
+        return tag
+    full_version = info_plist.get("CFBundleVersion", "")
+    m = re.search(r"(\d+\.\d+\.\d+)", full_version)
+    return m.group(1) if m else full_version
+
+# Privacy usage descriptions for this fork's combined app. Every
+# key maps to the same guest-permission string (copied from the
+# live apps_ss_lc.json feed).
+_PRIVACY_KEYS = [
+    "LSRequiresIPhoneOS", "NFCReaderUsageDescription",
+    "NSAppleMusicUsageDescription", "NSBluetoothAlwaysUsageDescription",
+    "NSBluetoothPeripheralUsageDescription",
+    "NSCalendarsFullAccessUsageDescription",
+    "NSCalendarsWriteOnlyAccessUsageDescription",
+    "NSCameraUsageDescription", "NSContactsUsageDescription",
+    "NSFaceIDUsageDescription", "NSFallDetectionUsageDescription",
+    "NSGKFriendListUsageDescription",
+    "NSHealthClinicalHealthRecordsShareUsageDescription",
+    "NSHealthRequiredReadAuthorizationTypeIdentifiers",
+    "NSHomeKitUsageDescription", "NSIdentityUsageDescription",
+    "NSLocalNetworkUsageDescription", "NSLocationDefaultAccuracyReduced",
+    "NSLocationTemporaryUsageDescriptionDictionary",
+    "NSLocationUsageDescription", "NSLocationWhenInUseUsageDescription",
+    "NSMicrophoneUsageDescription", "NSMotionUsageDescription",
+    "NSNearbyInteractionAllowOnceUsageDescription",
+    "NSNearbyInteractionUsageDescription",
+    "NSPhotoLibraryAddUsageDescription", "NSPhotoLibraryUsageDescription",
+    "NSRemindersFullAccessUsageDescription",
+    "NSSensorKitUsageDescription", "NSSiriUsageDescription",
+    "NSSpeechRecognitionUsageDescription",
+    "NSUserTrackingUsageDescription", "SBAppUsesLocalNotifications",
+    "UIApplicationSceneManifest", "NSHealthUpdateUsageDescription",
+    "NSHealthShareUsageDescription",
+    "NSLocationAlwaysAndWhenInUseUsageDescription",
+]
+
+def _fork_apps_json_template():
+    """Minimal valid AltStore source for this fork's combined app
+    (LiveContainer + SideStore), used when the published apps.json
+    cannot be fetched (e.g. 404: it was never published to the
+    1.0 release). The version fields and versions list are filled
+    in by the caller once the release asset is found.
+    """
+    app = {
+        "beta": False,
+        "name": "LiveContainer + SideStore",
+        "bundleIdentifier": "com.kdt.livecontainer",
+        "developerName": "LiveContainer Team",
+        "subtitle": "无需真正安装，就能在 LiveContainer 里运行 iOS 应用！",
+        "version": "",
+        "versionDate": "",
+        "versionDescription": "",
+        "downloadURL": "",
+        "localizedDescription": "LiveContainer 与 SideStore 的二合一版本：无需真正安装，就能在 LiveContainer 里运行 iOS 应用。内置 SideStore，可直接续签和管理应用，支持蜂窝数据刷新。无需越狱，无需电脑。",
+        "iconURL": "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/AppIcon1024.png",
+        "tintColor": "#0784FC",
+        "category": "utilities",
+        "size": 0,
+        "screenshotURLs": [
+            "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/combo-1.jpg",
+            "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/combo-2.jpg",
+            "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/combo-3.jpg",
+        ],
+        "appPermissions": {
+            "entitlements": [
+                "application-identifier",
+                "com.apple.security.application-groups",
+                "get-task-allow", "keychain-access-groups",
+                "com.apple.developer.kernel.extended-virtual-addressing",
+                "com.apple.developer.kernel.increased-memory-limit",
+                "com.apple.developer.healthkit.background-delivery",
+                "com.apple.developer.healthkit",
+                "com.apple.developer.healthkit.access",
+            ],
+            "privacy": {
+                k: "The guest app is requesting for this permission."
+                for k in _PRIVACY_KEYS
+            },
+        },
+        "versions": [],
+    }
+    return {
+        "name": "LiveContainer + SideStore",
+        "identifier": "com.livecontainer.source",
+        "website": "https://github.com/replycore/LiveContainer",
+        "subtitle": "replycore 的二合一自更新源，只提供 LiveContainer + SideStore 的更新。",
+        "description": "这是 replycore 的 LiveContainer + SideStore 二合一专用源，只提供这一个应用的更新。\n\n无需真正安装，就能在 LiveContainer 里运行 iOS 应用！",
+        "tintColor": "#0784FC",
+        "iconURL": "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/AppIcon1024.png",
+        "headerURL": "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/header.png",
+        "apps": [app],
+        "news": [],
+    }
+
 def update_json_file_release(repo_url, json_file, latest_release):
     if isinstance(latest_release, list) and latest_release:
         latest_release = latest_release[0]
@@ -58,8 +164,14 @@ def update_json_file_release(repo_url, json_file, latest_release):
     try:
         apps_json_url = f"https://github.com/{repo_url}/releases/download/1.0/apps.json"
         response = requests.get(apps_json_url)
-        response.raise_for_status()
-        data = response.json()
+        if response.status_code == 404:
+            # apps.json was never published to the 1.0 release: start
+            # from the fork's template instead of crashing.
+            print("apps.json not found in Release 1.0; starting from template.")
+            data = _fork_apps_json_template()
+        else:
+            response.raise_for_status()
+            data = response.json()
     except json.JSONDecodeError as e:
         print(f"Error reading JSON file: {e}")
         data = {"apps": []}
@@ -69,10 +181,12 @@ def update_json_file_release(repo_url, json_file, latest_release):
 
     with open("LiveContainer/Info.plist", 'rb') as infile:
         info_plist = plistlib.load(infile)
-    full_version = info_plist["CFBundleVersion"]
+    # This fork's product is the combined LiveContainer+SideStore
+    # IPA, and its releases are four-part build versions: the
+    # release tag is the version (see _release_version).
+    version = _release_version(latest_release, info_plist)
 
     tag = latest_release["tag_name"]
-    version = re.search(r"(\d+\.\d+\.\d+)", full_version).group(1)
     version_date = latest_release["published_at"]
     date_obj = datetime.strptime(version_date, "%Y-%m-%dT%H:%M:%SZ")
 
@@ -83,7 +197,7 @@ def update_json_file_release(repo_url, json_file, latest_release):
     download_url = None
     size = None
     for asset in assets:
-        if asset["name"] == f"LiveContainer.ipa":
+        if asset["name"] == f"LiveContainer+SideStore.ipa":
             download_url = asset["browser_download_url"]
             size = asset["size"]
             break
@@ -117,18 +231,18 @@ def update_json_file_release(repo_url, json_file, latest_release):
     if "news" not in data:
         data["news"] = []
 
-    news_identifier = f"release-{full_version}"
+    news_identifier = f"release-{version}"
     date_string = date_obj.strftime("%d/%m/%y")
     news_entry = {
         "appID": "com.kdt.livecontainer",
         "caption": f"Update of LiveContainer just got released!",
         "date": latest_release["published_at"],
         "identifier": news_identifier,
-        "imageURL": "https://raw.githubusercontent.com/LiveContainer/LiveContainer/main/screenshots/release.png",
+        "imageURL": "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/release.png",
         "notify": True,
         "tintColor": "#0784FC",
-        "title": f"{full_version} - LiveContainer  {date_string}",
-        "url": f"https://github.com/LiveContainer/LiveContainer/releases/tag/{tag}"
+        "title": f"{version} - LiveContainer  {date_string}",
+        "url": f"https://github.com/replycore/LiveContainer/releases/tag/{tag}"
     }
 
     news_entry_exists = any(item["identifier"] == news_identifier for item in data["news"])
@@ -137,7 +251,7 @@ def update_json_file_release(repo_url, json_file, latest_release):
 
     try:
         with open(json_file, "w") as file:
-            json.dump(data, file, indent=2)
+            json.dump(data, file, indent=2, ensure_ascii=False)
         print("JSON file updated successfully.")
     except IOError as e:
         print(f"Error writing to JSON file: {e}")
@@ -247,10 +361,11 @@ def update_json_file_release_ss_lc(repo_url, json_file, latest_release, is_night
 
     with open("LiveContainer/Info.plist", 'rb') as infile:
         info_plist = plistlib.load(infile)
-    full_version = info_plist["CFBundleVersion"]
+    # Same tag-first version as update_json_file_release: the
+    # release tag is the version (see _release_version).
+    version = _release_version(latest_release, info_plist)
 
     tag = latest_release["tag_name"]
-    version = re.search(r"(\d+\.\d+\.\d+)", full_version).group(1)
     version_date = latest_release["published_at"]
     date_obj = datetime.strptime(version_date, "%Y-%m-%dT%H:%M:%SZ")
 
@@ -283,6 +398,25 @@ Nightly build from [{commit_sha}](https://github.com/LiveContainer/LiveContainer
     }
 
     if not is_nightly:
+        # Idempotency: if the stable channel already offers this
+        # exact release, there is nothing to change. Write the
+        # fetched feed back unchanged so the 1.0 release's
+        # apps_ss_lc.json stays byte-identical (and the nightly
+        # entry is never mixed into the stable channel).
+        stable_channel = next(
+            (c for c in app.get("releaseChannels", [])
+             if c.get("track") == "stable"), None)
+        stable_first = (
+            (stable_channel or {}).get("releases") or [None])[0]
+        if (stable_first
+                and stable_first.get("version") == version
+                and stable_first.get("downloadURL") == download_url
+                and stable_first.get("size") == size):
+            with open(json_file, "w") as file:
+                json.dump(data, file, indent=2, ensure_ascii=False)
+            print("apps_ss_lc.json already up to date; unchanged.")
+            return
+
         duplicate_entries = [item for item in app["versions"] if item["version"] == version]
         if duplicate_entries:
             app["versions"].remove(duplicate_entries[0])
@@ -296,28 +430,37 @@ Nightly build from [{commit_sha}](https://github.com/LiveContainer/LiveContainer
             "downloadURL": download_url,
             "size": size
         })
+        # The stable channel holds stable releases only: the new
+        # entry plus the previously recorded stable ones. Never
+        # the whole versions list, which also carries the nightly
+        # entry.
         channels = app['releaseChannels']
         for channel in channels:
             if channel['track'] != 'stable':
                 continue
-            channel['releases'] = app["versions"]
+            previous_stable = [
+                r for r in (channel.get("releases") or [])
+                if r.get("version") != version
+                and "/nightly/" not in (r.get("downloadURL") or "")
+            ]
+            channel['releases'] = [version_entry] + previous_stable
 
 
         if "news" not in data:
             data["news"] = []
 
-        news_identifier = f"release-{full_version}"
+        news_identifier = f"release-{version}"
         date_string = date_obj.strftime("%d/%m/%y")
         news_entry = {
             "appID": "com.kdt.livecontainer",
             "caption": f"Update of LiveContainer just got released!",
             "date": latest_release["published_at"],
             "identifier": news_identifier,
-            "imageURL": "https://raw.githubusercontent.com/LiveContainer/LiveContainer/main/screenshots/release.png",
+            "imageURL": "https://raw.githubusercontent.com/replycore/LiveContainer/main/screenshots/release.png",
             "notify": True,
             "tintColor": "#0784FC",
-            "title": f"{full_version} - LiveContainer  {date_string}",
-            "url": f"https://github.com/LiveContainer/LiveContainer/releases/tag/{tag}"
+            "title": f"{version} - LiveContainer  {date_string}",
+            "url": f"https://github.com/replycore/LiveContainer/releases/tag/{tag}"
         }
 
         news_entry_exists = any(item["identifier"] == news_identifier for item in data["news"])
@@ -331,7 +474,7 @@ Nightly build from [{commit_sha}](https://github.com/LiveContainer/LiveContainer
             channel['releases'] = [version_entry]
     try:
         with open(json_file, "w") as file:
-            json.dump(data, file, indent=2)
+            json.dump(data, file, indent=2, ensure_ascii=False)
         print("JSON file updated successfully.")
     except IOError as e:
         print(f"Error writing to JSON file: {e}")
