@@ -199,22 +199,11 @@ struct LCTweakFolderView : View {
                             .opacity(tweakItem.isEnabled ? 1 : 0.4)
                         Group {
                             if tweakItem.isFolder && !tweakItem.isFramework {
-                                // hidden link so the row navigates without the toggle triggering it
-                                ZStack {
-                                    NavigationLink {
-                                        LCTweakFolderView(baseUrl: tweakItem.fileUrl, isRoot: false)
-                                    } label: {
-                                        EmptyView()
-                                    }
-                                    .opacity(0)
-                                    HStack {
-                                        Label(tweakItem.displayName, systemImage: "folder.fill")
-                                        Spacer()
-                                        Image(systemName: "chevron.forward")
-                                            .font(.footnote.weight(.semibold))
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
+                                Label(tweakItem.displayName, systemImage: "folder.fill")
+                                Spacer()
+                                Image(systemName: "chevron.forward")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundColor(.secondary)
                             } else if tweakItem.isFramework {
                                 Label(tweakItem.displayName, systemImage: "shippingbox.fill")
                                 Spacer()
@@ -234,6 +223,31 @@ struct LCTweakFolderView : View {
                                 set: { setTweakEnabled(tweakItem: tweakItem, enabled: $0) }
                             ))
                             .labelsHidden()
+                        }
+                    }
+                    .background {
+                        // Hidden link so the folder row navigates
+                        // without the toggle triggering it. In
+                        // .background so it takes no part in the
+                        // row's layout: the folder Label is now a
+                        // direct Group child like the file rows,
+                        // so its leading edge matches theirs.
+                        // (The ZStack + inner HStack nesting it
+                        // replaced dropped the 8pt HStack spacing
+                        // between the sign mark and the Label,
+                        // shifting the whole folder row ~8pt left
+                        // of the file rows. List still detects the
+                        // link in .background, so the row stays
+                        // navigable; the Toggle sits above it in
+                        // the foreground, so tapping the Toggle
+                        // still toggles instead of navigating.)
+                        if tweakItem.isFolder && !tweakItem.isFramework {
+                            NavigationLink {
+                                LCTweakFolderView(baseUrl: tweakItem.fileUrl, isRoot: false)
+                            } label: {
+                                EmptyView()
+                            }
+                            .opacity(0)
                         }
                     }
                     .contextMenu {
