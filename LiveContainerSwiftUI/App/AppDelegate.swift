@@ -1,12 +1,19 @@
 import UIKit
 import SwiftUI
 import Intents
+import UserNotifications
 
 @objc class AppDelegate: UIResponder, UIApplicationDelegate {
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? ) -> Bool {
         application.shortcutItems = nil
         UserDefaults.standard.removeObject(forKey: "LCNeedToAcquireJIT")
+
+        // Renewal-notification taps open the built-in SideStore guest
+        // (see the UNUserNotificationCenterDelegate extension below).
+        // No new permission is requested here; authorization is already
+        // handled by the guest SideStore app.
+        UNUserNotificationCenter.current().delegate = self
         
         NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             // Fix launching app if user opens JIT waiting dialog and kills the app. Won't trigger normally.
@@ -70,6 +77,13 @@ import Intents
             return nil
         }
     }
+
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        // The built-in SideStore guest sets itself as the notification
+        // center delegate while it runs; re-assert ours when LC comes
+        // back so renewal-notification taps keep opening the guest.
+        UNUserNotificationCenter.current().delegate = self
+    }
 }
 
 class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make SceneDelegate conform ObservableObject
@@ -79,6 +93,49 @@ class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make
         self.window = (scene as? UIWindowScene)?.keyWindow
     }
     
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    // Foreground presentation matches the guest SideStore app's own
+    // delegate (banner + sound), so renewal notices still show while
+    // the user is in the LC app list.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        defer { completionHandler() }
+        let content = response.notification.request.content
+        // Renewal completion notifications carry category
+        // "sidestore-renewal" (set by the built-in SideStore's
+        // CellularWorkflowCoordinator): tapping one opens the
+        // built-in SideStore guest instead of the LC app list.
+        // All other notifications fall through to the default
+        // behavior (just open LC normally).
+        guard content.categoryIdentifier == "sidestore-renewal"
+            || (content.userInfo["openSideStore"] as? Bool) == true else {
+            return
+        }
+        Task { @MainActor in
+            // Already running in a multitask window: bring it forward,
+            // exactly like tapping the app in the app list.
+            let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
+            if #available(iOS 16.0, *),
+               let folderName = sideStoreApp.uiSelectedContainer?.folderName,
+               MultitaskManager.isUsing(container: folderName) {
+                var found = false
+                if #available(iOS 16.1, *) {
+                    found = MultitaskWindowManager.openExistingAppWindow(dataUUID: folderName)
+                }
+                if !found {
+                    found = MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: folderName, from: nil)
+                }
+                if found { return }
+            }
+            // Not running: launch the built-in SideStore guest.
+            LCUtils.openSideStore()
+        }
+    }
 }
 
 
