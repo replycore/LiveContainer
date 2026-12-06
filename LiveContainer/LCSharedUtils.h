@@ -1,3 +1,13 @@
+//  LCSharedUtils.h — include guard: both bridging headers
+//  (LiveContainerSwiftUI and SideStoreSupport) #include this file,
+//  and importing the SideStoreSupport module from Swift pulls its
+//  bridging header in a second time in the same compilation, so
+//  without a guard the @interface is defined twice and the build
+//  fails with "duplicate interface definition for class
+//  'LCSharedUtils'".
+#ifndef LCSharedUtils_h
+#define LCSharedUtils_h
+
 @import Foundation;
 
 @interface LCSharedUtils : NSObject
@@ -18,3 +28,5 @@
 + (NSArray<NSString*>*)lcUnorderedUrlSchemes;
 + (NSArray<NSString*>*)lcUrlSchemes;
 @end
+
+#endif /* LCSharedUtils_h */
