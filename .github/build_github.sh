@@ -46,10 +46,13 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.81 from commit b4e1fd59 (cellular refresh: gate
-# pre-install loopback probe on TCP reachability instead of the
-# UDID handshake; minimuxer 903f1d2 unchanged); the .93 build used
-# 0.7.0.80 from d115cc35.
+# currently 0.7.0.83 from commit 7d69bdfe (cellular refresh: fix
+# all nine 2x2 matrix problems - honest failure card, Silent +
+# workflow session, shared card/toggle kind order, card kind
+# re-sync at toggle point, Silent leftover data-off restore,
+# override probe on confirm, e5 cold-start lag, TCP preflight
+# gate; minimuxer 903f1d2 unchanged); the .94 build used
+# 0.7.0.81 from b4e1fd59.
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp
