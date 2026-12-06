@@ -46,10 +46,11 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.84 from commit f5190828 (My Apps: failed
-# installs report honestly on the step progress card - fail()
-# instead of unconditional finish(), same as update/refresh/
-# reinstall); the .95 build used 0.7.0.83 from 7d69bdfe.
+# currently 0.7.0.87 from commit 01d2850f (health indicator:
+# judge the four core requirements, exclude IPSec when it does
+# not apply; plus retry transient Apple session rejections on
+# certificate and app-group fetches); the .96 build used
+# 0.7.0.84 from f5190828.
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp
