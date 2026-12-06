@@ -1,100 +1,102 @@
-# 修改说明（相对 vaeann 版）
+# CHANGES (vs vaeann)
 
-本仓库是 vaeann 版 LiveContainer 的个人使用分支（LiveContainer 3.8.15.98，内置 SideStore 0.7.0.89；正式版 3.8.15.97 / 0.7.0.87）。下面只列功能上的修改与新增。
+This is a personal-use fork of vaeann's LiveContainer (LiveContainer 3.8.15.103, bundled SideStore 0.7.0.89; stable 3.8.15.97 / 0.7.0.87). Only functional changes and additions are listed below.
 
 ## LiveContainer
 
-### 快速切换（扇形切换器）
+### Fan quick switcher
 
-- 边缘小药丸点按展开为完整图标坞；向屏幕中心滑动呼出扇形切换器，松手打开选中的 App，滑过扇形到弧线边缘返回 App 列表。
-- 扇形从药丸位置连续变形展开，跟随手指滑动距离渐进呈现；当前 App 的图标上有呼吸灯。
-- 扇形弧线在浅色 App 上也可见。
+- Tapping the edge pill expands it into a full icon dock; swiping toward the centre summons a fan switcher, releasing opens the selected app, and swiping past the fan to the arc edge returns to the app list.
+- The fan morphs out from the pill and follows the swipe distance as it appears; the current app's icon has a breathing light.
+- The fan's arc line stays visible on light-coloured apps.
 
-### 下载进度
+### Download progress
 
-- 下载 / 安装进度显示为可拖动的圆形悬浮窗，吸附到屏幕边缘时只显示百分比。
-- 点按圆圈横向展开为胶囊，显示 App 名、进度条、百分比、暂停与关闭。
-- 胶囊上显示剩余任务数徽标；没有进度数字时显示当前阶段（正在获取 / 正在导入）。
-- 圆圈固定 44pt 大小，拖动时不放大、不出屏。
+- Download / install progress shows as a draggable floating circle that snaps to the screen edge and shows only the percentage when snapped.
+- Tapping the circle expands it sideways into a capsule showing the app name, progress bar, percentage, pause, and close.
+- The capsule shows a badge with the number of remaining tasks; when there is no progress number it shows the current phase (fetching / importing).
+- The circle stays a fixed 44pt size and never grows or goes off-screen while dragging.
 
-### 续签与快捷指令
+### Renewal & Shortcuts
 
-- 打开 LiveContainer 时可自动续签 App（设置里有开关，默认关闭；间隔 1–6 天，默认 6 天）。
-- 自动续签在需要切换蜂窝数据时跳过本次，App 列表顶部弹出一条浮动提示，点按消失。
-- 快捷指令「续签全部应用」在 App 被杀掉后也能正常运行，不会直接报错。
-- 快捷指令续签在后台运行，不会把 App 切到前台。
-- 快捷指令新增「开始 Wi-Fi 续签」动作；合并版不再提供旧的「续签全部应用」动作。
-- 快捷指令的动作与标题均为中文。
-- 续签失败时快捷指令会及时返回结果，不会一直挂着。
+- Opening LiveContainer can auto-renew apps (a toggle in Settings, off by default; interval 1–6 days, default 6 days).
+- Auto-renewal skips the round when it would need to toggle cellular data, and a floating tip appears at the top of the app list that disappears when tapped.
+- Auto-renewal never blocks a manual Shortcuts renewal; when both happen at the same time, the manual renewal goes first.
+- If a renewal gets stuck, it frees up quickly so you can retry right away.
+- Shortcuts renewal still works after the app has been killed, instead of failing outright.
+- Shortcuts renewal runs in the background without bringing the app to the foreground.
+- Shortcuts gains a "Start Wi-Fi Renewal" action; the combined build no longer provides the old "Renew All Apps" action.
+- Shortcuts action names and titles are all in Chinese.
+- When a renewal fails, Shortcuts returns the result promptly instead of hanging.
 
-### 通知
+### Notifications
 
-- 点按续签完成通知直接打开内置 SideStore。
-- 续签很快完成时也会发出完成通知，写明成功数量与最早到期时间。
+- Tapping a renewal-completed notification opens the built-in SideStore directly.
+- A completion notification is also sent when a renewal finishes quickly, stating how many succeeded and the earliest expiry time.
 
-### 插件（Modules）
+### Modules
 
-- 插件列表每行行首显示签名状态：已签名为绿色，未签名为橙色。
-- 文件夹行显示其中插件的汇总签名状态。
-- 插件行图标与文件名对齐在同一中心线上。
-- 签名后弹出提示，显示成功签名的数量；没有签上时也会提示。
+- Each row in the Modules list shows its signing status at the front: green for signed, orange for unsigned.
+- Folder rows show the combined signing status of the plugins inside.
+- Row icons and file names are aligned on the same centre line.
+- After signing, a toast shows how many were signed successfully, and says so when nothing was signed.
 
-### 签名
+### Signing
 
-- App 签名改用系统原生签名。
-- 导入证书时校验团队 ID，不匹配的证书会被拒绝。
-- SideStore 信息页显示设备型号。
+- App signing uses the system's native signer.
+- Importing a certificate checks the team ID, and a certificate with a mismatched team ID is rejected.
+- The SideStore info page shows the device model.
 
-### 更新
+### Updates
 
-- 更新源同时提供正式版与夜版两个通道，可在设置里切换。
+- The update source offers both a stable channel and a nightly channel, switchable in Settings.
 
-## 内置 SideStore
+## Built-in SideStore
 
-### 续签与刷新
+### Renewal & refresh
 
-- App 内可直接用蜂窝数据刷新：静默蜂窝刷新开启时不跳快捷指令；填了回环地址且可达时也直接刷。
-- 蜂窝刷新遇到临时失败（证书、描述文件、安装步骤）会自动重试。
-- 刷新与应用内更新时遇到临时的「会话已过期」会自动重试，不再直接失败。
-- 四步蜂窝续签工作流（开始 / 继续 / 结束 + 步骤）可在锁屏下运行。
-- 回环地址可手动填写；可设置排除的对端 IP（单个 IP 或 CIDR 段）。
-- App ID 用满时，失败信息会直接给出最早到期的 App ID 时间。
-- 刷新会复用已有的 App ID。
+- Apps can be refreshed directly over cellular inside the app: with Silent Cellular Refresh on, no Shortcuts jump happens; with a loopback address filled in and reachable, it also refreshes directly.
+- Cellular refresh automatically retries transient failures (certificate, provisioning profile, and install steps).
+- Refresh and in-app updates automatically retry a transient "session has expired" error instead of failing outright.
+- The four-step cellular renewal workflow (Begin / Continue / Finish + Step) runs while the phone is locked.
+- The loopback address can be entered manually; excluded peer IPs can be set (single IP or CIDR range).
+- When the App ID limit is reached, the failure message states the earliest expiry time of an App ID.
+- Refresh reuses an existing App ID.
 
-### 健康状态
+### Health status
 
-- 「应用」页右上角有健康指示灯（绿 / 橙 / 灰），点按打开健康检查页。
-- 健康检查页显示网络、VPN、设备连通、配对文件四项核心状态。
-- 蜂窝数据下网络状态正常显示，不再只认 Wi-Fi。
-- 健康指示灯不再受 JIT / 开发者模式影响。
+- The Apps page has a health indicator in the top-right corner (green / orange / grey); tapping it opens the health check page.
+- The health check page shows four core statuses: network, VPN, device connectivity, and pairing.
+- Network status shows as normal on cellular data and no longer requires Wi-Fi.
+- The health indicator is no longer affected by JIT / Developer Mode.
 
-### 刷新记录与进度
+### Refresh history & progress
 
-- 每次刷新都有记录（方式、结果、时间）；「应用」页顶部点按可打开刷新记录。
-- 快捷指令的刷新也会记入刷新记录。
-- 刷新 / 下载 / 安装进行时，「应用」页显示步骤进度卡片，一个任务只显示一张。
-- 失败的任务停在失败的那一步，不会全部显示为完成。
-- 步骤卡片上的步骤名与实际进度一致（静默刷新不显示切换数据的步骤）。
+- Every refresh is recorded (method, result, time); tapping the top of the Apps page opens the refresh history.
+- Shortcuts refreshes are also recorded in the refresh history.
+- While a refresh / download / install is running, the Apps page shows a step progress card, one card per task.
+- A failed task stops at the step that failed instead of showing everything as completed.
+- Step names on the progress card match the actual progress (Silent refresh does not show the data-toggle steps).
 
-### 通知
+### Notifications
 
-- 续签完成通知会写成功几个、失败几个与下次到期时间。
-- 续签通知有总开关（默认开），可选择全部通知或只在失败时通知。
+- The renewal-completed notification states how many succeeded, how many failed, and the next expiry time.
+- Renewal notifications have a master switch (on by default) with a choice of all notifications or failures only.
 
-### 控制台日志
+### Console log
 
-- 控制台日志页右上角有清空按钮，点按确认后清空当前日志文件。
+- The console log page has a Clear button in the top-right corner; confirming clears the current log file.
 
-### 软件源
+### Sources
 
-- 软件源的更新列表只显示有新版本的条目，可逐个更新或全部更新。
-- 打开 App 默认进入「应用」页。
+- The source update list only shows entries that have a newer version, with per-row update or Update All.
+- The app opens on the Apps page by default.
 
-### 设置与本地化
+### Settings & localisation
 
-- 蜂窝刷新设置（快捷指令名称、延迟、静默模式）均可配置。
-- 小组件配置、快捷指令动作标题、健康检查与设置页文案均为中文。
+- Cellular refresh settings (shortcut names, delays, silent mode) are all configurable.
+- Widget configuration, Shortcuts action titles, health check, and settings text are all in Chinese.
 
-### 更新
+### Updates
 
-- 更新源同时提供正式版与夜版两个通道，可在设置里切换。
+- The update source offers both a stable channel and a nightly channel, switchable in Settings.
