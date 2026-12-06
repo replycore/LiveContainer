@@ -46,12 +46,14 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.90 from commit d25208a6 (My Apps: guard stale
-# index-path access in the fetched-results data source so a failed
-# update can no longer crash in object(at:) with 'no object at
-# index 0 in section at index 0'; update button re-attaches its
-# spinner from the live download progress, so it keeps spinning
-# across tab switches); the .106 build used 0.7.0.89 from 6cad86c5.
+# currently 0.7.0.91 from commit c75e62c9 (My Apps: never leave
+# stale counts after a dropped change stream; retry a profile
+# install once after a 5 s readiness wait on a not-ready endpoint;
+# a nil icon prefetch still completes so spinners can't stick;
+# loadIcon sweeps the bundle and asset catalog; health check shows
+# measured rows on NoConnection and the banner error in Chinese;
+# REFRESHING APPS header reads 刷新应用); the .108 build used
+# 0.7.0.90 from d25208a6.
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp
