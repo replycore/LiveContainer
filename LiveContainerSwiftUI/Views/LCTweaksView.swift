@@ -226,6 +226,7 @@ struct LCTweakFolderView : View {
                                 Spacer()
                             }
                         }
+                        .labelStyle(RowIconLabelStyle())
                         .opacity(tweakItem.isEnabled ? 1 : 0.4)
                         if tweakItem.displayName != "TweakLoader.dylib" {
                             Toggle("", isOn: Binding(
@@ -406,6 +407,32 @@ struct LCTweakFolderView : View {
         let body = UIFont.preferredFont(forTextStyle: .body)
         // descender is negative, so this is (ascent − descent) / 2.
         return (body.ascender + body.descender) / 2
+    }
+
+    /// Row filename Label style: centres the leading icon on the
+    /// body text line's centre. A bare Label lays its icon out on
+    /// the glyph's own baseline, and SF Symbols differ in optical
+    /// size/baseline per glyph — folder.fill sits visibly off-line
+    /// against document.fill / building.columns.fill /
+    /// shippingbox.fill at the same font size, so the folder row's
+    /// icon never lined up with the file rows'. The icon's
+    /// firstTextBaseline is overridden with the same alignment
+    /// guide as the .87 seal fix, so every glyph's box centre
+    /// lands on the shared body line centre and all four rows'
+    /// icons share one line. Only the icon placement is forced;
+    /// the icon keeps its natural Label size, and the title is
+    /// untouched. Applied to the row Group only — the context-menu
+    /// and toolbar Labels keep the default style.
+    private struct RowIconLabelStyle: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(alignment: .firstTextBaseline) {
+                configuration.icon
+                    .alignmentGuide(.firstTextBaseline) { dimensions in
+                        dimensions.height / 2 + LCTweakFolderView.bodyLineCentreAboveBaseline
+                    }
+                configuration.title
+            }
+        }
     }
 
     /// The mark itself: seal icon + Signed / Unsigned.
