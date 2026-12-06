@@ -415,20 +415,32 @@ struct LCTweakFolderView : View {
     /// size/baseline per glyph — folder.fill sits visibly off-line
     /// against document.fill / building.columns.fill /
     /// shippingbox.fill at the same font size, so the folder row's
-    /// icon never lined up with the file rows'. The icon's
-    /// firstTextBaseline is overridden with the same alignment
-    /// guide as the .87 seal fix, so every glyph's box centre
-    /// lands on the shared body line centre and all four rows'
-    /// icons share one line. Only the icon placement is forced;
-    /// the icon keeps its natural Label size, and the title is
-    /// untouched. Applied to the row Group only — the context-menu
-    /// and toolbar Labels keep the default style.
+    /// icon never lined up with the file rows'. The .88 attempt
+    /// centred each glyph's own bounding box (dimensions.height/2),
+    /// but that is not enough: a glyph's visible shape is not
+    /// centred in its own box — folder.fill's bulk sits low, so
+    /// centring its box still leaves the folder visibly low
+    /// against the temple/document glyphs (device screenshot
+    /// 2026-12-06 15:46, 3.8.15.88). So every icon is now forced
+    /// into the SAME fixed square frame and centred in it, and the
+    /// alignment guide uses the frame's fixed height, not the
+    /// glyph's own height — all four glyphs share identical
+    /// geometry, so their visual centres land on one line. Only
+    /// the icon placement is forced; the title is untouched.
+    /// Applied to the row Group only — the context-menu and
+    /// toolbar Labels keep the default style.
     private struct RowIconLabelStyle: LabelStyle {
+        /// Fixed icon box: the body line is ~21pt tall, so a
+        /// 22pt square holds any of the four glyphs with room
+        /// to centre them.
+        private static let iconBox: CGFloat = 22
+
         func makeBody(configuration: Configuration) -> some View {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 configuration.icon
-                    .alignmentGuide(.firstTextBaseline) { dimensions in
-                        dimensions.height / 2 + LCTweakFolderView.bodyLineCentreAboveBaseline
+                    .frame(width: Self.iconBox, height: Self.iconBox, alignment: .center)
+                    .alignmentGuide(.firstTextBaseline) { _ in
+                        Self.iconBox / 2 + LCTweakFolderView.bodyLineCentreAboveBaseline
                     }
                 configuration.title
             }
