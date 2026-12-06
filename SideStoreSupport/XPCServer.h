@@ -21,7 +21,12 @@ __attribute__((swift_attr("@Sendable")))
 // error is nil on success; on failure the scalar fields are meaningless.
 // state / taskId / sequence (2026-12-04) are the coordinator's new Step
 // fields, carried through opaquely — the host does not interpret them.
-- (void)finishCellularWorkflowWithContinuation:(NSString*)continuation cellularEnabled:(BOOL)cellularEnabled finished:(BOOL)finished boolValue:(BOOL)boolValue state:(NSString*)state taskId:(NSString*)taskId sequence:(NSInteger)sequence error:(NSString*)error;
+// nonce echoes the nonce the host sent with runCellularWorkflowIntent, so
+// the host can route the callback to the waiter that owns the call: the
+// manual single slot and the auto-refresh waiter may both be in flight,
+// and the result note's continuation is empty for refresh-all, so it
+// cannot tell them apart.
+- (void)finishCellularWorkflowWithContinuation:(NSString*)continuation cellularEnabled:(BOOL)cellularEnabled finished:(BOOL)finished boolValue:(BOOL)boolValue state:(NSString*)state taskId:(NSString*)taskId sequence:(NSInteger)sequence error:(NSString*)error nonce:(NSString*)nonce;
 @end
 
 @protocol RefreshClient

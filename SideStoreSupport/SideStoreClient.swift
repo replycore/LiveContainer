@@ -249,6 +249,51 @@ struct SideStoreIntentCaller {
     }
 }
 
+// MARK: - 客容器侧工作流串行化
+//
+// 宿主原来用单槽保证同一时间只有一个工作流调用在跑，交接文件
+// （入场券 + 结果纸条）才敢假设单飞。现在自动续签有了自己的宿
+// 主等候位，手动与自动可能同时在宿主层在途——若同时进客容器，
+// 后到的会盖掉先到的入场券（丢掉 "autoRefresh" 标记），结果纸
+// 条也会串。所以客容器侧一次只跑一个 intent：后到的排队等前一
+// 个跑完。宿主看门狗照常兜底（手动 35 秒、自动 120 秒）：超时
+// 那路先报错，排队的任务仍会在轮到时跑完，结果按 nonce 回到已
+// 离场的等候位——回调对不上就只更新纸条缓存，不会串到别人头上。
+// 客容器侧的 Task 从不取消，所以用不响应取消的
+// withCheckedContinuation 即可；客进程死掉时锁随进程一起消失，
+// 真卡死时重启 LC（拉起新客进程）即恢复。
+@available(iOS 17.0, *)
+actor CellularWorkflowGuestSerializer {
+    static let shared = CellularWorkflowGuestSerializer()
+
+    private var locked = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func run<T>(_ work: @escaping () async -> T) async -> T {
+        await acquire()
+        defer { release() }
+        return await work()
+    }
+
+    private func acquire() async {
+        if !locked {
+            locked = true
+            return
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            waiters.append(continuation)
+        }
+    }
+
+    private func release() {
+        if waiters.isEmpty {
+            locked = false
+        } else {
+            waiters.removeFirst().resume()
+        }
+    }
+}
+
 @available(iOS 17.0, *)
 @objc extension SideStoreClient {
     // Guest side of the cellular workflow forwarding: stash the pending
@@ -266,25 +311,29 @@ struct SideStoreIntentCaller {
     @objc(performCellularWorkflowForRealWithIdentifier:mangledTypeName:continuation:nonce:server:)
     func performCellularWorkflowForReal(identifier: String, mangledTypeName: String, continuation: String, nonce: String, server: any RefreshServer) {
         Task {
-            CellularWorkflowSharedFiles.writePending(continuation: continuation, nonce: nonce)
-            CellularWorkflowSharedFiles.removeResultNote()
-            do {
-                // identifier is kept for the XPC interface; resolution is
-                // by mangled type name only.
-                _ = identifier
-                try await SideStoreIntentCaller.shared.performCellularWorkflowIntentDirect(mangledTypeName: mangledTypeName)
-            } catch {
-                // 失败路：没有结果纸条可读，新字段只能给保底值——
-                // 状态记 failed，会话标识与序号未知（空串 / 0）。
-                server.finishCellularWorkflow(withContinuation: continuation, cellularEnabled: true, finished: false, boolValue: false, state: "failed", taskId: "", sequence: 0, error: error.localizedDescription)
-                return
-            }
+            // 串行化：一次只跑一个 intent（见上）。排队等到锁时，
+            // 前一个调用的结果已按它自己的 nonce 回完，不会串。
+            await CellularWorkflowGuestSerializer.shared.run {
+                CellularWorkflowSharedFiles.writePending(continuation: continuation, nonce: nonce)
+                CellularWorkflowSharedFiles.removeResultNote()
+                do {
+                    // identifier is kept for the XPC interface; resolution is
+                    // by mangled type name only.
+                    _ = identifier
+                    try await SideStoreIntentCaller.shared.performCellularWorkflowIntentDirect(mangledTypeName: mangledTypeName)
+                } catch {
+                    // 失败路：没有结果纸条可读，新字段只能给保底值——
+                    // 状态记 failed，会话标识与序号未知（空串 / 0）。
+                    server.finishCellularWorkflow(withContinuation: continuation, cellularEnabled: true, finished: false, boolValue: false, state: "failed", taskId: "", sequence: 0, error: error.localizedDescription, nonce: nonce)
+                    return
+                }
 
-            guard let result = CellularWorkflowSharedFiles.readResultNote(nonce: nonce) else {
-                server.finishCellularWorkflow(withContinuation: continuation, cellularEnabled: true, finished: false, boolValue: false, state: "failed", taskId: "", sequence: 0, error: ssLocalizedError("SideStore workflow intent did not return a result."))
-                return
+                guard let result = CellularWorkflowSharedFiles.readResultNote(nonce: nonce) else {
+                    server.finishCellularWorkflow(withContinuation: continuation, cellularEnabled: true, finished: false, boolValue: false, state: "failed", taskId: "", sequence: 0, error: ssLocalizedError("SideStore workflow intent did not return a result."), nonce: nonce)
+                    return
+                }
+                server.finishCellularWorkflow(withContinuation: result.continuation, cellularEnabled: result.cellularEnabled, finished: result.finished, boolValue: result.boolValue, state: result.state, taskId: result.taskId, sequence: result.sequence, error: nil, nonce: nonce)
             }
-            server.finishCellularWorkflow(withContinuation: result.continuation, cellularEnabled: result.cellularEnabled, finished: result.finished, boolValue: result.boolValue, state: result.state, taskId: result.taskId, sequence: result.sequence, error: nil)
         }
     }
 

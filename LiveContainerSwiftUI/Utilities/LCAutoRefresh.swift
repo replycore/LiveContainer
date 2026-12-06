@@ -5,11 +5,16 @@
 //  打开 LC 时自动续签：开关（默认关）+ 间隔天数（1–6 天，默认 6 天）。
 //  打开 LC（冷启动与回到前台）时，若距上次自动续签成功已满 N 天，
 //  就经工作流通道直接跑一次客容器 SS 的 RefreshAllAppsWorkflowIntent
-//  （与快捷指令「开始Wi-Fi续签」同一条路、同一管线——不是只走
-//  Wi-Fi：管线按当前网络自适应，蜂窝下按静默/覆盖直刷或跳转快捷
-//  指令；方法名只是刷新记录里的标签）。不打开 SS 界面，不用快捷
-//  指令；收尾通知走客容器现成的续签通知（受「续签通知」开关/方式
-//  控制）。只在成功后更新上次成功时间；失败只记尝试时间。
+//  （与快捷指令「开始Wi-Fi续签」同一条 XPC 路、同一管线、同一标识
+//  与同一混淆名——不是只走 Wi-Fi：管线按当前网络自适应，蜂窝下按
+//  静默/覆盖直刷或跳转快捷指令；方法名只是刷新记录里的标签）。
+//  但它不等在手动的共享单槽上：自动续签走自己的宿主等候位
+//  （performAutoRefreshWorkflowIntent），触发前先查单槽——有手动
+//  续签在跑就让路（那轮跳过、不记时间），跑起来后也不占单槽，
+//  所以手动快捷指令不会撞上它。客容器侧一次只跑一个 intent，
+//  两路同时到时后到的排队。不打开 SS 界面，不用快捷指令；收尾通
+//  知走客容器现成的续签通知（受「续签通知」开关/方式控制）。
+//  只在成功后更新上次成功时间；失败只记尝试时间。
 //
 //  自动续签绝不跳快捷指令：宿主在入场券的 continuation 里写
 //  "autoRefresh" 标记这次调用；客容器侧的 intent 先算
@@ -91,17 +96,26 @@ enum LCAutoRefresh {
            now.timeIntervalSince(lastAttempt) < failureRetryInterval {
             return
         }
+        // 有手动续签正在跑（占着工作流单槽）时让路：这次不触发，
+        // 不记成功也不记尝试，下次打开 LC 再试——手动那路自己会把
+        // 应用刷好。只在单槽空闲时才跑（跑起来后走自己的等候位，
+        // 不占单槽，所以之后进来的手动调用也不会被它挡住）。
+        if isCellularWorkflowInProgress() { return }
 
         running = true
         defer { running = false }
 
         do {
-            // 与快捷指令「开始Wi-Fi续签」同一入口：LC 侧代理口用的
-            // 同一标识与同一混淆名；continuation 传自动续签标记
-            // （不是空串），客容器凭此在会走数据切换时整轮跳过。
-            // 客容器侧跑完整管线并按续签通知设置发收尾通知；120 秒
-            // 看门狗超时时客容器仍会跑完并发通知，这里只记为失败。
-            let result = try await performCellularWorkflowIntent(
+            // 与快捷指令「开始Wi-Fi续签」同一条 XPC 路、同一管线、
+            // 同一标识与同一混淆名，但走自动续签自己的宿主等候位
+            // （performAutoRefreshWorkflowIntent），不占手动单槽，
+            // 所以跑着的时候手动快捷指令不会撞上单槽保护；客容器
+            // 侧一次只跑一个 intent，两路同时到时后到的排队。
+            // continuation 传自动续签标记（不是空串），客容器凭此
+            // 在会走数据切换时整轮跳过。客容器侧跑完整管线并按续
+            // 签通知设置发收尾通知；120 秒看门狗超时时客容器仍会
+            // 跑完并发通知，这里只记为失败。
+            let result = try await performAutoRefreshWorkflowIntent(
                 identifier: "RefreshAllAppsWorkflowIntent",
                 mangledTypeName: "9SideStore28RefreshAllAppsWorkflowIntentV",
                 continuation: autoRefreshContinuation)
