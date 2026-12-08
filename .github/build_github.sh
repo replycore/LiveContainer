@@ -46,9 +46,9 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.4 from commit 12482896 (update minimuxer
-# submodule: filter pairing file by valid keys for remote or
-# lockdown); the .112 build used 0.7.0.3 from 27d8f0e9.
+# currently 0.7.0.5 from commit 20791f48 (strict install-gate
+# probe and Bonjour port re-discovery on loopback failure);
+# the .113 build used 0.7.0.4 from 12482896.
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp
