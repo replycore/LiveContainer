@@ -1,0 +1,73 @@
+# Codemagic 备用构建（手动触发专用）
+#
+# 用途：GitHub Actions 的 macOS 机器排队卡住时，才手动点一次做备用。
+# 平时不用它构建，GitHub 仍是主路。
+#
+# 关键点：
+# - 没有 triggering: 一节 —— Codemagic 只在手动点“Start new build”
+#   或调 API 时才跑，push 不会自动跑。
+# - Xcode 钉在 27.2，和 GitHub 那边一致；不用苹果证书，签名走 ldid
+#   （build_github.sh 里本来就是这么干的）。
+# - 只出包、不发版：编完的 IPA 从 Codemagic 上下载回来，再从
+#   GitHub 那边发 nightly、更新 feed。Codemagic 自带的 GitHub
+#   Releases 发布只认 tag 触发，手动构建用不了，所以不在这里发。
+# - 版本号 GITHUB_RUN_NUMBER：触发构建时必须改成要发的号（例如
+#   GitHub 上卡住的那次 run number）。这里默认 1 只表示“测试构建”，
+#   用默认 1 编出的包不要发版；发版的号不能和 GitHub 已经发过的重。
+# - 顺序：二合一包里嵌的 SideStore，是构建时从 GitHub nightly
+#   现场下载的——和 GitHub 构建一样。所以先有新的 SS nightly，
+#   再编 LC；SS 本身卡住时，先用 Codemagic 把 SS 编出来、发了
+#   nightly，再编 LC。
+# - 和 GitHub 构建的差别（故意）：Archive 那步不用 xcpretty
+#   （Codemagic 机器上没有预装），改成直接 tee 到 archive.log；
+#   缓存没接（备用一年难得用几次，冷构建就行）。
+# - 待第一次实跑验证：PlistBuddy 在不在、ldid 装不装得上、
+#   submodule 拉不拉得到。
+
+workflows:
+  ios-backup:
+    name: iOS backup build
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 27.2
+      vars:
+        scheme: LiveContainer
+        archive_path: archive
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        # 见文件头：触发时改成要发的号；默认 1 只是测试构建。
+        GITHUB_RUN_NUMBER: "1"
+    scripts:
+      - name: Submodules
+        script: |
+          git submodule update --init --recursive
+      - name: Prepare Dependencies
+        script: |
+          sh .github/prepare_dependencies.sh
+      - name: Archive
+        script: |
+          set -o pipefail
+          xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -project LiveContainer.xcodeproj -sdk iphoneos -arch arm64 -configuration Release 2>&1 | tee archive.log
+      - name: Build Bundled Tweaks
+        script: |
+          # CZFKeepAlive (guest keep-alive dylib, ported from
+          # LiveContainer-zh) ships base64-encoded inside the app: a
+          # loose dylib in the bundle gets its load commands rewritten
+          # by install-time re-signing, which broke deployment before.
+          # LC decodes CZFKeepAlive.dylib.b64 into the Tweaks folders
+          # at runtime and signs it there.
+          APP_PATH=$(find "$archive_path.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -1)
+          xcrun --sdk iphoneos clang -arch arm64 -isysroot $(xcrun --sdk iphoneos --show-sdk-path) -mios-version-min=15.0 -fobjc-arc -dynamiclib -framework Foundation -framework UIKit -framework AVFoundation -o /tmp/CZFKeepAlive.dylib BundledTweaks/CZFKeepAlive.m
+          base64 -i /tmp/CZFKeepAlive.dylib -o "$APP_PATH/CZFKeepAlive.dylib.b64"
+          ls -la "$APP_PATH/CZFKeepAlive.dylib.b64"
+      - name: Tar Build Artifact
+        script: |
+          tar -cvf "$archive_path.xcarchive.tar" "$archive_path.xcarchive"
+      - name: Create IPA
+        script: |
+          sh .github/build_github.sh
+    artifacts:
+      - LiveContainer.ipa
+      - LiveContainer+SideStore.ipa
+      - archive.xcarchive.tar
+      - archive.log
