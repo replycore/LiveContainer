@@ -676,7 +676,8 @@ struct LCTweakFolderView : View {
     func startInstallTweak(_ urls: [URL]) async {
         do {
             let fm = FileManager()
-            // we will sign later before app launch
+            // Sign right after import: a guest restored on relaunch
+            // loads global tweaks without passing the launch signing.
             
             for fileUrl in urls {
                 // handle deb file
@@ -694,6 +695,8 @@ struct LCTweakFolderView : View {
                 let isSigned = LCTweakItem.isExecutableSigned(fileUrl: toPath, isFramework: isFramework, isTweak: isTweak)
                 self.tweakItems.append(LCTweakItem(fileUrl: toPath, isFolder: false, isFramework: isFramework, isTweak: isTweak, isEnabled: true, isSigned: isSigned))
             }
+            try await LCUtils.signTweaks(tweakFolderUrl: self.baseUrl, force: false)
+            refreshSignedStates()
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true            

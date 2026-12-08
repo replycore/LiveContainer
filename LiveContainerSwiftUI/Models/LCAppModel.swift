@@ -468,6 +468,14 @@ class LCAppModel: ObservableObject, Hashable {
             }
         }
         
+        // sign global tweak first: it must not be skipped when the
+        // app has no tweak folder of its own
+        try await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath, force: force) { p in
+            Task{ await MainActor.run {
+                self.isSigningInProgress = true
+            }}
+        }
+
         // sign its tweak
         guard let tweakFolder = appInfo.tweakFolder else {
             return
@@ -485,12 +493,6 @@ class LCAppModel: ObservableObject, Hashable {
             }}
         }
         
-        // sign global tweak
-        try await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath, force: force) { p in
-            Task{ await MainActor.run {
-                self.isSigningInProgress = true
-            }}
-        }
     }
 
     func setLocked(newLockState: Bool) async {
