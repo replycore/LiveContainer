@@ -3,6 +3,7 @@ name: Xcode - Build
 on: 
   push:
     branches: [main]
+    paths-ignore: ['codemagic.yaml']
   workflow_dispatch:
     inputs: 
       release__nightly:

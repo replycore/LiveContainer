@@ -46,9 +46,10 @@ mv ./tmp/SideStoreSupport.framework Payload/LiveContainer.app/Frameworks
 /usr/libexec/PlistBuddy -c "Add :PreferenceSpecifiers:3:DefaultValue bool false" ./Payload/LiveContainer.app/Settings.bundle/Root.plist
 
 # download SideStore (nightly build of the replycore fork,
-# currently 0.7.0.8 from commit b173c7d6 (long-press card
-# flash fix, progress weight rebalance, health row
-# localization); the .114 build used 0.7.0.5 from 20791f48.
+# currently 0.7.0.10 from commit 2437001b (anisette server
+# connectivity check, export sheet fix, snapshot pill,
+# loopback health row name); the .116 build used 0.7.0.8
+# from b173c7d6.
 # The nightly IPA is fetched fresh on every build; this note only
 # records which SideStore the release was built against.
 cd tmp
